@@ -1,6 +1,6 @@
-from wheel_tracker.coverage import platform_coverage
-from wheel_tracker.models import parse_index
-from wheel_tracker.series import all_series
+from wheel_history.coverage import platform_coverage
+from wheel_history.models import parse_index
+from wheel_history.series import all_series
 
 from .fixtures import file, index
 

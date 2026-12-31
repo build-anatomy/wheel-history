@@ -59,7 +59,7 @@ but cannot be assigned trustworthy analytical release/series identities. Legacy
 unorderable release names remain in the catalog rather than being lexically sorted
 into the PEP 440 history.
 
-The tracker owns collection, selection, history and rendering. Wheel inspection
+Wheel History owns collection, selection, history and rendering. Wheel inspection
 belongs to the released Build Anatomy CLI. The optional `analysis` environment
 pins version 0.3.0; it does not import the sibling development checkout. The
 metadata-only milestone needs neither that environment nor wheel downloads.

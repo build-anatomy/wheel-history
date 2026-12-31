@@ -1,9 +1,9 @@
 import pytest
 
-from wheel_tracker.metrics import release_delta, release_files, release_summary
-from wheel_tracker.models import parse_index
-from wheel_tracker.registry import Project
-from wheel_tracker.series import (
+from wheel_history.metrics import release_delta, release_files, release_summary
+from wheel_history.models import parse_index
+from wheel_history.registry import Project
+from wheel_history.series import (
     Series,
     all_series,
     compare_points,
@@ -219,8 +219,8 @@ def test_unknown_sizes_and_equivalent_version_spellings():
 
 
 def test_release_upload_date_orders_optional_fractional_seconds():
-    from wheel_tracker.metrics import release_summary
-    from wheel_tracker.models import parse_index
+    from wheel_history.metrics import release_summary
+    from wheel_history.models import parse_index
 
     from .fixtures import file, index
 

@@ -6,11 +6,11 @@ import httpx
 import pytest
 from click.testing import CliRunner
 
-from wheel_tracker.cli import main
-from wheel_tracker.models import parse_index
-from wheel_tracker.registry import Project
-from wheel_tracker.render import axis_bounds, project_model, render
-from wheel_tracker.storage import Store
+from wheel_history.cli import main
+from wheel_history.models import parse_index
+from wheel_history.registry import Project
+from wheel_history.render import axis_bounds, project_model, render
+from wheel_history.storage import Store
 
 from .fixtures import file, index
 

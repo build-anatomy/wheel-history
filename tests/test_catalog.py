@@ -1,10 +1,10 @@
 import httpx
 import pytest
 
-from wheel_tracker.models import parse_index
-from wheel_tracker.pypi import ACCEPT, retry_delay, sync
-from wheel_tracker.registry import load_registry
-from wheel_tracker.storage import Store
+from wheel_history.models import parse_index
+from wheel_history.pypi import ACCEPT, retry_delay, sync
+from wheel_history.registry import load_registry
+from wheel_history.storage import Store
 
 from .fixtures import file, index
 

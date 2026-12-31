@@ -59,7 +59,7 @@ def sync(
         manifest = store.manifest()
         headers = {
             "Accept": ACCEPT,
-            "User-Agent": f"wheel-tracker/{__version__} (Build Anatomy; PyPI wheel size history)",
+            "User-Agent": f"wheel-history/{__version__} (Build Anatomy; PyPI wheel size history)",
         }
         if old is not None:
             for key, name in (

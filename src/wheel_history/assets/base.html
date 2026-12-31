@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}Wheel History · Build Anatomy{% endblock %}</title>
+<meta name="description" content="Explore how Python wheels change across releases and platforms.">
+<link rel="stylesheet" href="{{ asset }}/history.css">
+<script src="{{ asset }}/history.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="shell site-header"><a class="brand" href="{{ home }}"><img src="{{ asset }}/logo.svg" width="32" height="32" alt="">Build Anatomy <span> / Wheel History</span></a><nav aria-label="Main"><a href="{{ home }}">Projects</a><a href="https://build-anatomy.github.io/build-anatomy/">Build reports ↗</a></nav></header>
+<main class="shell" id="main">{% block content %}{% endblock %}</main>
+<footer class="shell"><strong>Wheel History · Build Anatomy</strong><p>PyPI metadata, not download traffic. Historical coverage begins with files still listed when monitoring started. Removed files and yanks before that date cannot be reconstructed.</p><p>No wheels are downloaded by this page. All charts, tables and controls work locally after the page is loaded.</p></footer>
+</body></html>

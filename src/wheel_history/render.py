@@ -343,7 +343,7 @@ def render(
         output.resolve()
     ):
         raise ValueError("Output must not contain the state directory")
-    assets = Path(str(resources("wheel_tracker").joinpath("assets")))
+    assets = Path(str(resources("wheel_history").joinpath("assets")))
     env = Environment(
         loader=FileSystemLoader(assets), autoescape=select_autoescape(["html"])
     )

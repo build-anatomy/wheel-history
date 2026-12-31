@@ -1,11 +1,13 @@
-# Wheel tracker
+# Wheel History
 
-Follow the size of one comparable PyPI wheel across releases, and distinguish
-growth within a wheel from changes to a project's platform coverage.
+Explore how Python wheels change across releases and platforms.
+
+Part of Build Anatomy, Wheel History distinguishes growth within a wheel from
+changes to a project's platform coverage.
 
 ```sh
-pixi run tracker sync --all
-pixi run tracker render --offline --output site
+pixi run wheel-history sync --all
+pixi run wheel-history render --offline --output site
 pixi run python -m http.server --directory site 8000
 ```
 
@@ -48,7 +50,7 @@ the chart's version range. Release-volume changes are reconciled into matched fi
 removed coverage, and unresolved build variants. The complete file metadata is
 available as CSV. Tables and initial summaries work without JavaScript.
 
-For a site mounted under a path, pass `--site-prefix /wheel-tracker/`. Mount the
+For a site mounted under a path, pass `--site-prefix /wheel-history/`. Mount the
 contents of the output directory at that path; all page and asset links are
 relative. The output includes a `routes.json` manifest for site assembly.
 

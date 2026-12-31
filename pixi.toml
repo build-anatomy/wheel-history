@@ -1,5 +1,5 @@
 [workspace]
-name = "wheel-tracker"
+name = "wheel-history"
 version = "0.1.0.dev0"
 channels = ["conda-forge"]
 platforms = ["linux-aarch64", "linux-64", "osx-arm64"]
@@ -17,10 +17,10 @@ flit-core = ">=3.11,<5"
 pip = "*"
 
 [pypi-dependencies]
-wheel-tracker = { path = ".", editable = true }
+wheel-history = { path = ".", editable = true }
 
 [tasks]
-tracker = "tracker"
+wheel-history = "wheel-history"
 test = "pytest"
 lint = "ruff check src tests tools"
 format = "ruff format src tests tools"

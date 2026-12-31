@@ -2582,7 +2582,7 @@ packages:
   size: 388749
   timestamp: 1795494333013
 - pypi: ./
-  name: wheel-tracker
+  name: wheel-history
   requires_dist:
   - click>=8.1
   - packaging>=25
