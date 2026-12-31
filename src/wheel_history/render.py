@@ -113,7 +113,7 @@ def chart(
             f" · {row['filename']}" if row.get("filename") else ""
         )
         if row.get("uploaded"):
-            title += f" · uploaded {row['uploaded']}"
+            title += f" · uploaded {row['uploaded'][:10]}"
         svg.append(
             f'<circle cx="{x:.2f}" cy="{y:.2f}" r="5" tabindex="0" role="button" aria-label="{escape(title)}" data-version="{escape(row["version"])}"><title>{escape(title)}</title></circle>'
         )

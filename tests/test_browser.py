@@ -77,11 +77,14 @@ def test_history_controls_and_accessibility(browser, site, width):
         page.locator("pre").focus()
         expect(page.locator("pre")).to_be_focused()
         page.get_by_role("link", name="Explore history", exact=False).click()
-        expect(page.locator("#series")).to_be_visible()
+        expect(page.locator("#chart-legend button")).to_be_visible()
+        expect(page.get_by_label("Details for", exact=True)).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         scan(page)
         page.locator("#history-chart circle").last.focus()
         expect(page.locator("#point-detail")).to_contain_text("1.13:")
+        expect(page.locator("#point-detail")).to_contain_text("uploaded 2026-01-01")
+        expect(page.locator("#point-detail")).not_to_contain_text("T12:00")
         expect(page.locator("#summary-cards")).to_contain_text("+1.6 MB")
         expect(page.locator("#build")).to_have_count(0)
         expect(page.locator("#order")).to_have_count(0)
@@ -142,7 +145,9 @@ def test_history_controls_and_accessibility(browser, site, width):
         expect(page.locator("#file-count")).to_have_text("No matching files")
         page.locator("#file-search").fill("win_arm64")
         expect(page.locator("#file-count")).to_contain_text("1 matching files")
-        page.locator("#series").select_option(label="Windows ARM64 · CPython")
+        page.locator("#chart-legend").get_by_role(
+            "button", name="Windows ARM64", exact=True
+        ).click()
         expect(page.locator("#selected-file")).to_contain_text("cp313-cp313t-win_arm64")
         page.locator("#all-platforms").uncheck()
         expect(page.locator("#history-chart circle")).to_have_count(0)
@@ -161,7 +166,7 @@ def test_no_javascript_has_meaningful_summary_and_table(browser, site):
         page.goto(site + "/project/demo/pypi-wheels/index.html")
         assert "12.6 MB" in page.locator("#summary-cards").inner_text()
         assert page.locator("#files-table tbody tr").count() > 0
-        assert page.locator("#series").is_hidden()
+        assert page.locator("#chart-legend").is_hidden()
         page.get_by_text("Wheel values and explicit comparisons", exact=True).click()
         assert page.locator("#history-table").is_visible()
     finally:
@@ -187,11 +192,22 @@ def test_default_platforms_and_current_only_toggle(browser, site):
     try:
         page.goto(site + "/project/demo/pypi-wheels/")
         expected = [
-            "Linux x86-64 · manylinux · CPython",
-            "macOS ARM64 · CPython",
-            "Windows x86-64 · CPython",
+            "Linux x86-64 · manylinux",
+            "macOS ARM64",
+            "Windows x86-64",
         ]
         assert page.locator("#chart-legend button").all_text_contents() == expected
+        mac_point = page.locator('#history-chart circle[data-line="1"]').last
+        mac_point.focus()
+        expect(mac_point).to_be_focused()
+        mac_legend = page.locator("#chart-legend").get_by_role(
+            "button", name="macOS ARM64", exact=True
+        )
+        expect(mac_legend).to_have_attribute("aria-pressed", "true")
+        expect(page.locator("#selected-file")).to_contain_text("macosx_14_0_arm64")
+        expect(page.locator("#history-table caption")).to_contain_text("macOS ARM64")
+        page.reload()
+        expect(mac_legend).to_have_attribute("aria-pressed", "true")
         # Regular and free-threaded Windows ARM64 wheels have one checkbox.
         current = page.locator('.platform-choice[data-current="true"]')
         historical = page.locator('.platform-choice[data-current="false"]')

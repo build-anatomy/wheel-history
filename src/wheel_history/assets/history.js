@@ -89,7 +89,7 @@
       : data.default_platforms).map(seriesId);
   if (params.get("platforms") === "" || requested.some((id) => seriesById.has(id)))
     for (const box of checkboxes) box.checked = requested.includes(box.value);
-  let desiredFocus = seriesId(params.get("series")) || data.default;
+  let activeSeries = seriesId(params.get("series")) || data.default;
   let desiredStart = params.get("start"),
     desiredEnd = params.get("end");
 
@@ -238,9 +238,10 @@
     });
     $(target).innerHTML = html + "</svg>";
     for (const circle of $(target).querySelectorAll("circle")) {
-      const row =
-        lines[Number(circle.dataset.line)].rows[Number(circle.dataset.point)];
+      const line = lines[Number(circle.dataset.line)],
+        row = line.rows[Number(circle.dataset.point)];
       const show = () => {
+        if (target === "history-chart") selectSeries(line.id);
         $(
           target === "volume-chart" ? "volume-detail" : "point-detail",
         ).textContent = row.description;
@@ -267,7 +268,7 @@
         size: w?.size ?? null,
         connect: i > 0 && r?.previous === visibleReleases[i - 1].version,
         description: w
-          ? `${seriesById.get(id).label} · ${v.version}: ${w.size == null ? "Unknown size" : w.size.toLocaleString() + " bytes"} · ${w.filename} · uploaded ${w.uploaded || "unknown"}`
+          ? `${seriesById.get(id).label} · ${v.version}: ${w.size == null ? "Unknown size" : w.size.toLocaleString() + " bytes"} · ${w.filename} · uploaded ${w.uploaded?.slice(0, 10) || "unknown"}`
           : `${v.version}: no wheel`,
       };
     });
@@ -296,22 +297,21 @@
     $("chart-legend").innerHTML = ids
       .map((id) => {
         const style = styles.get(id);
-        return `<button type="button" data-series="${id}" aria-pressed="${id === $("series").value}"><svg viewBox="0 0 32 10" aria-hidden="true"><path d="M0 5H32" style="stroke:${style.color};stroke-width:3;stroke-dasharray:${style.dash}"/></svg>${esc(seriesById.get(id).label)}</button>`;
+        return `<button type="button" data-series="${id}" aria-pressed="${id === activeSeries}"><svg viewBox="0 0 32 10" aria-hidden="true"><path d="M0 5H32" style="stroke:${style.color};stroke-width:3;stroke-dasharray:${style.dash}"/></svg>${esc(seriesById.get(id).label.replaceAll(" · CPython", ""))}</button>`;
       })
       .join("");
     for (const button of $("chart-legend").querySelectorAll("button"))
-      button.addEventListener("click", () => {
-        $("series").value = button.dataset.series;
-        update();
-      });
+      button.addEventListener("click", () => selectSeries(button.dataset.series));
     $("window-note").textContent =
-      `${visibleReleases.length} releases in PEP 440 order. Scale fits all platforms in this version range and stays fixed when toggling lines. Missing wheels are gaps.`;
+      `${visibleReleases.length} releases in PEP 440 order. Missing wheels are gaps.`;
     $("point-detail").textContent = ids.length
       ? "Focus or select a point for its platform, filename, upload date and byte count."
       : "Select a platform to plot its wheel history.";
-    const visible = currentRows.filter((r) => versions.has(r.version));
+  }
+  function detailTable() {
+    const visible = currentRows;
     $("history-table").caption.textContent =
-      `${seriesById.get($("series").value)?.label || "No platform selected"} · representative wheels`;
+      `${seriesById.get(activeSeries)?.label || "No platform selected"} · representative wheels`;
     $("history-table").tBodies[0].innerHTML = visible
       .map(
         (r) =>
@@ -363,12 +363,12 @@
         });
       const r = choices[0];
       winners.push(
-        `<span><strong>Largest ${positive ? "increase" : "decrease"} in detail series:</strong> ${r ? esc(r.previous + " → " + r.version + " · " + label(r.change)) : "None"}</span>`,
+        `<span><strong>Largest ${positive ? "increase" : "decrease"} for selected platform:</strong> ${r ? esc(r.previous + " → " + r.version + " · " + label(r.change)) : "None"}</span>`,
       );
     }
     $("recent-highlights").innerHTML = winners.join("");
     $("rank-note").textContent =
-      `Consecutive releases in ${seriesById.get($("series").value)?.label || "the detail series"}, within the selected version range. Metadata establishes size changes, not their cause.`;
+      `Consecutive releases in ${seriesById.get(activeSeries)?.label || "the selected platform"}, within the selected version range. Metadata establishes size changes, not their cause.`;
   }
   function accounting(a, b) {
     const result = { matched: 0, added: 0, removed: 0, unresolved: 0 };
@@ -461,7 +461,7 @@
       url.searchParams.delete(key);
     url.searchParams.set("platforms", selectedIds().join(","));
     for (const [key, value] of [
-      ["series", $("series").value],
+      ["series", activeSeries],
       ["window", $("window").value],
       ["start", $("range-start").value],
       ["end", $("range-end").value],
@@ -482,17 +482,8 @@
   function update() {
     activeReleases = releases();
     syncRange();
-    const ids = selectedIds(),
-      previous = desiredFocus || $("series").value;
-    desiredFocus = null;
-    $("series").innerHTML = ids
-      .map(
-        (id) =>
-          `<option value="${id}">${esc(seriesById.get(id).label)}</option>`,
-      )
-      .join("");
-    if (ids.includes(previous)) $("series").value = previous;
-    $("series").disabled = !ids.length;
+    const ids = selectedIds();
+    if (!ids.includes(activeSeries)) activeSeries = ids[0] || null;
     const currentCount = currentCheckboxes.filter((b) => b.checked).length;
     $("all-platforms").checked =
       currentCheckboxes.length > 0 && currentCount === currentCheckboxes.length;
@@ -502,7 +493,19 @@
     $("platform-count").textContent =
       `${ids.length} of ${checkboxes.length} selected`;
     familyRows = new Map(ids.map((id) => [id, rowsFor(id)]));
-    currentRows = familyRows.get($("series").value) || [];
+    history();
+    volume();
+    updateDetails();
+  }
+  function selectSeries(id) {
+    if (activeSeries === id) return;
+    activeSeries = id;
+    updateDetails();
+  }
+  function updateDetails() {
+    // Update the detail panels without replacing chart points or legend buttons,
+    // so keyboard focus survives choosing a different platform from the chart.
+    currentRows = familyRows.get(activeSeries) || [];
     const versions = new Set(visibleReleases.map((r) => r.version));
     currentRows = currentRows
       .filter((r) => versions.has(r.version))
@@ -515,15 +518,14 @@
         .reverse()
         .find((r) => r.wheel && versions.has(r.version)),
       release = latest ? releasesByVersion.get(latest.version) : null;
-    $("series-caption").textContent =
-      `Summary and changes: ${seriesById.get($("series").value)?.label || "no platform selected"}`;
     $("selected-file").textContent = latest
       ? latest.wheel.filename
       : "No representative wheel in this range";
     $("summary-cards").innerHTML =
-      `<article><p>Selected wheel download</p><strong>${latest ? mb(latest.wheel.size) : "Unavailable"}</strong><small>Release ${esc(latest?.version || "unavailable")} · excluding dependencies</small></article><article><p>Change from previous comparable release</p><strong>${latest ? esc(label(latest.change)) : "Unavailable"}</strong><small>${latest?.previous ? esc(latest.previous + " → " + latest.version) : "An adjacent pair is required"}</small></article><article><p>All listed wheels in this release</p><strong>${release?.count ?? "—"} <span>files</span></strong><small>Release ${esc(latest?.version || "unavailable")} · one file counted once</small></article>`;
-    history();
-    volume();
+      `<article><p>Selected wheel download</p><strong>${latest ? mb(latest.wheel.size) : "Unavailable"}</strong><small>Release ${esc(latest?.version || "unavailable")}</small></article><article><p>Change from previous comparable release</p><strong>${latest ? esc(label(latest.change)) : "Unavailable"}</strong><small>${latest?.previous ? esc(latest.previous + " → " + latest.version) : "An adjacent pair is required"}</small></article><article><p>All listed wheels in this release</p><strong>${release?.count ?? "—"} <span>files</span></strong><small>Release ${esc(latest?.version || "unavailable")}</small></article>`;
+    detailTable();
+    for (const button of $("chart-legend").querySelectorAll("button"))
+      button.setAttribute("aria-pressed", button.dataset.series === activeSeries);
     save();
   }
   $("compare-pair").addEventListener("click", () => {
@@ -542,7 +544,7 @@
     for (const box of currentCheckboxes) box.checked = $("all-platforms").checked;
     update();
   });
-  for (const id of ["series", "window", "prereleases", "yanked"])
+  for (const id of ["window", "prereleases", "yanked"])
     $(id).addEventListener("change", () => update());
   for (const id of ["range-start", "range-end"])
     $(id).addEventListener("change", () => {

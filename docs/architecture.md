@@ -72,7 +72,8 @@ metadata-only milestone needs neither that environment nor wheel downloads.
 The chart permits any subset of platforms, including all or none. The
 “All current platforms” toggle affects only platforms in the latest stable
 release; historical selections remain independent. One selected
-platform supplies the detail cards, ranked changes and HTML values table. The
+platform supplies the detail cards, ranked changes and HTML values table;
+legend entries and chart points select that platform. The
 inclusive version range applies to charts, summaries and changes; the full file
 inventory remains searchable independently. Axis bounds include every eligible
 wheel size on all platforms within that range, then round outward to readable

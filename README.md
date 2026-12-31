@@ -35,9 +35,8 @@ Replacement builds use the highest build tag automatically. Plot any number of
 platforms with the checkboxes. “All current platforms” selects those available
 in the latest stable release; historical choices remain individually selectable.
 The initial plot shows Linux x86-64 (manylinux preferred), Windows x86-64 and
-macOS ARM64 where available. “Details for” chooses the series used by the summary
-cards, ranked changes and data table; selecting a legend
-entry does the same.
+macOS ARM64 where available. Select a legend entry or chart point to choose the
+platform used by the summary cards, ranked changes and detailed values table.
 
 Releases always follow PEP 440 version order. Choose the last 12, 24 or 50
 releases, all releases, or set an inclusive version range. Platform selection,

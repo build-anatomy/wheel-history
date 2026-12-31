@@ -183,6 +183,7 @@ button:disabled {
   margin-top: 12px;
 }
 .checks label {
+  min-height: 32px;
   flex-direction: row;
   align-items: center;
 }
