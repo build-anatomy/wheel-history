@@ -7,5 +7,9 @@
 <section class="callout"><h2>One wheel. One consistent series.</h2><p>A larger release total may mean more platforms, not a larger download. Series group OS and CPU family, keeping manylinux and musllinux separate while combining regular and free-threaded CPython builds. Each release uses its oldest available CPython wheel; replacement builds are selected automatically and missing releases stay visible. Metadata shows how much changed, but does not establish why.</p></section>
 <section><h2>Run it yourself</h2><pre tabindex="0"><code>pixi run wheel-history sync --all
 pixi run wheel-history render --offline --output site
+# Optional: inspect up to six recent wheels per project
+pixi run wheel-history plan --all --output tmp/contents-plan.json
+pixi run -e analysis wheel-history collect --plan tmp/contents-plan.json
+pixi run -e analysis wheel-history render --offline --output site
 pixi run python -m http.server --directory site 8000</code></pre><p>Add projects in <code>projects.toml</code>. A metadata refresh requests one JSON index per project; it does not fetch wheels or compile upstream code.</p></section>
 {% endblock %}

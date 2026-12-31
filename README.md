@@ -22,8 +22,8 @@ Historical coverage is limited to files still listed when monitoring begins.
 Release totals mean the sum of listed wheel files, not download traffic,
 dependencies, typical installation size or actual storage consumed by PyPI.
 
-This repository is separate from Build Anatomy. Later content inspection will
-use the released `build-anatomy==0.3.0` CLI, never a sibling development checkout.
+This repository is separate from Build Anatomy. Content inspection uses the
+released `build-anatomy==0.3.0` CLI through its versioned JSON format.
 
 
 Select an OS and CPU family, with manylinux and musllinux separate.
@@ -68,6 +68,39 @@ See [data and comparison policy](docs/architecture.md) for catalog storage,
 selection overrides, failure handling and the distinction between listing
 observations and upload dates.
 
+## Explain size changes
+
+Collect one representative wheel for each of the three default platforms across
+the two latest stable releases: at most **six wheels per project**. Selection
+uses the oldest available CPython version in each release, just like the chart.
+Missing endpoints remain missing; an older release is not substituted.
+
+```sh
+pixi run wheel-history plan --all --output tmp/contents-plan.json
+pixi run -e analysis wheel-history collect --plan tmp/contents-plan.json
+pixi run -e analysis wheel-history render --offline --output site
+```
+
+Use `--project scipy` instead of `--all` to inspect just SciPy. The plan lists
+selected filenames, cache hits, expected bytes and unavailable pairs. The limits
+`--max-files 6` and `--max-bytes 500000000` apply to new downloads **per project**;
+a pair is deferred if it cannot fit. Repeating a plan reuses verified snapshots
+without downloading unchanged wheels. Regenerate the plan after refreshing
+catalogs if the selected files changed.
+
+Collection verifies each wheel against its PyPI size and SHA-256, inspects it
+without installing or executing it, then discards the archive. Compressed
+snapshots remain in `state/`. Rendering with snapshots requires the `analysis`
+environment but makes no network requests and needs no original wheels.
+
+The **What changed inside the wheel?** section shows category contributions,
+with compressed and unpacked changes kept separate. **Explore file changes**
+opens the full offline Build Anatomy comparison. Matching chart points and
+ranked changes link to that report too. These comparisons explain which contents
+grew or shrank, not which source or build decision caused the change. In
+particular, the chosen macOS wheel does not represent every deployment-target
+variant: the chart's size range still shows variation among all listed wheels.
+
 ## Development
 
 ```sh
@@ -78,6 +111,7 @@ pixi run typecheck
 pixi run -e browser install-browser
 pixi run -e browser prepare-accessibility
 pixi run -e browser test-browser
+WHEEL_HISTORY_TEST_ANALYZER=1 pixi run -e analysis pytest tests/test_contents.py
 pixi run fixture-preview
 ```
 
@@ -104,14 +138,17 @@ fixture-based checks. In **Settings → Pages**, select **GitHub Actions** as th
 build and deployment source. The site is served at
 <https://build-anatomy.github.io/wheel-history/>.
 
-Each publication refreshes PyPI metadata and renders the site offline. Failed
+Each publication refreshes PyPI metadata, collects up to six new wheels per
+project, and renders the site offline. Failed
 project refreshes retain their last valid catalogs and display freshness
-warnings; a first run with no valid catalogs cannot deploy. Refresh status and
-publication sizes appear in the workflow logs and summary.
+warnings; a first run with no valid catalogs cannot deploy. An individual wheel
+inspection failure leaves metadata and successful comparisons available. Refresh
+and collection status, download counts and bytes appear in the workflow logs.
 
 The `wheel-data` branch is created automatically and stores validated manifests
-and the catalogs they reference, including listing-change history. It contains
-no wheels or generated HTML. Collection has read-only repository permissions;
+and the catalogs they reference, including listing-change history. It also retains
+compressed inspection snapshots and their index, so later runs need not download
+unchanged wheels. It contains no wheel archives or generated HTML. Collection has read-only repository permissions;
 a separate job validates and commits state before Pages deploys. Runs are
 serialized so state writers cannot overlap. Changes to this branch do not
 trigger another publication.
@@ -120,7 +157,7 @@ To restore the current data and rebuild locally:
 
 ```sh
 pixi run python -m tools.pages restore --remote https://github.com/build-anatomy/wheel-history.git
-pixi run wheel-history render --offline --output site
+pixi run -e analysis wheel-history render --offline --output site
 ```
 
 For an older snapshot, fetch `wheel-data`, select a commit from its history,

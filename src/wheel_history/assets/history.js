@@ -406,6 +406,26 @@
     $("pair-result").textContent = "";
     findings(visible);
   }
+  function contentComparison(from, to) {
+    const old = currentRows.find((r) => r.version === from)?.wheel;
+    const newer = currentRows.find((r) => r.version === to)?.wheel;
+    return (data.contents || []).find(
+      (c) =>
+        c.series === activeSeries &&
+        c.baseline === from &&
+        c.candidate === to &&
+        c.filenames[0] === old?.filename &&
+        c.filenames[1] === newer?.filename &&
+        c.hashes[0] === old?.sha256 &&
+        c.hashes[1] === newer?.sha256,
+    );
+  }
+  function contentAnchor(from, to) {
+    const comparison = contentComparison(from, to);
+    return comparison
+      ? `<a href="${esc(comparison.href)}">Explore file changes →</a>`
+      : "Metadata only · contents not collected";
+  }
   function findings(rows) {
     const winners = [];
     for (const [id, positive] of [
@@ -428,7 +448,7 @@
         ? choices
             .map(
               (r) =>
-                `<li><a href="#release-${esc(r.version)}">${esc(r.previous)} → ${esc(r.version)}</a><strong>${esc(label(r.change))}</strong><small>Metadata only · contents not collected</small></li>`,
+                `<li><a href="#release-${esc(r.version)}">${esc(r.previous)} → ${esc(r.version)}</a><strong>${esc(label(r.change))}</strong><small>${contentAnchor(r.previous, r.version)}</small></li>`,
             )
             .join("")
         : `<li>No comparable ${id}.</li>`;
@@ -642,6 +662,11 @@
     );
     if (!selectedRow) selectedRelease = null;
     variationDetails(selectedRow || latest);
+    const detail = selectedRow || latest;
+    $("content-link").hidden = !detail;
+    $("content-link").innerHTML = detail
+      ? contentAnchor(detail.previous, detail.version)
+      : "";
     detailTable();
     for (const button of $("chart-legend").querySelectorAll("button"))
       button.setAttribute(
@@ -658,8 +683,8 @@
         "Choose two releases in increasing version order.";
       return;
     }
-    $("pair-result").textContent =
-      `${currentRows[a].version} → ${currentRows[b].version}: ${label(change(currentRows[a].wheel.size, currentRows[b].wheel.size))}. ${b !== a + 1 ? "Warning: this comparison crosses missing or intervening releases. " : ""}Metadata only; contents not collected.`;
+    $("pair-result").innerHTML =
+      `${esc(currentRows[a].version)} → ${esc(currentRows[b].version)}: ${esc(label(change(currentRows[a].wheel.size, currentRows[b].wheel.size)))}. ${b !== a + 1 ? "Warning: this comparison crosses missing or intervening releases. " : ""}${contentAnchor(currentRows[a].version, currentRows[b].version)}`;
   });
   for (const box of checkboxes) box.addEventListener("change", () => update());
   $("all-platforms").addEventListener("change", () => {

@@ -47,8 +47,23 @@ jobs:
       - name: Check fixture pages, interactions and accessibility
         run: pixi run --locked -e browser test-browser
 
+  contents:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: prefix-dev/setup-pixi@v0.11.4
+        with:
+          pixi-version: v0.87.0
+          environments: analysis
+      - name: Check released analyzer with generated wheels
+        env:
+          WHEEL_HISTORY_TEST_ANALYZER: "1"
+        run: pixi run --locked -e analysis pytest tests/test_contents.py
+
   pages-build:
-    needs: [checks, browser]
+    needs: [checks, browser, contents]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
@@ -59,7 +74,7 @@ jobs:
       - uses: prefix-dev/setup-pixi@v0.11.4
         with:
           pixi-version: v0.87.0
-          environments: default
+          environments: analysis
           cache-write: false
       - name: Restore durable metadata
         env:
@@ -69,20 +84,30 @@ jobs:
         id: refresh
         continue-on-error: true
         run: pixi run --locked wheel-history sync --all
+      - name: Plan and inspect recent wheels
+        id: contents
+        continue-on-error: true
+        run: |
+          pixi run --locked -e analysis wheel-history plan --all --max-files 6 --output contents-plan.json
+          pixi run --locked -e analysis wheel-history collect --plan contents-plan.json
       - name: Render last good catalogs and prepare state
         env:
           REPOSITORY: ${{ github.repository }}
         run: |
-          pixi run --locked wheel-history render --offline --site-prefix "/${REPOSITORY#*/}/" --output site
+          pixi run --locked -e analysis wheel-history render --offline --site-prefix "/${REPOSITORY#*/}/" --output site
           pixi run --locked python -m tools.pages snapshot
           echo "### Wheel History publication" >> "$GITHUB_STEP_SUMMARY"
-          echo "Metadata only; no wheels downloaded. Catalogs are retained on wheel-data." >> "$GITHUB_STEP_SUMMARY"
+          echo "Up to six new wheel downloads per project. Catalogs and compressed inspection snapshots are retained on wheel-data; wheels are discarded." >> "$GITHUB_STEP_SUMMARY"
           du -sh site publication >> "$GITHUB_STEP_SUMMARY"
       - name: Report refresh failures
         if: steps.refresh.outcome == 'failure'
         run: |
           echo "::warning::Some PyPI refreshes failed. Retained catalogs are published with freshness warnings."
           echo "Some refreshes failed; see the refresh log and freshness warnings on project pages." >> "$GITHUB_STEP_SUMMARY"
+      - name: Report inspection failures
+        if: steps.contents.outcome == 'failure'
+        run: |
+          echo "::warning::Some wheel inspections failed. Metadata and successful comparisons remain available."
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: wheel-state

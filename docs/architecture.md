@@ -1,6 +1,7 @@
 # Data and comparison policy
 
-`pypi.py` is the only network boundary. `sync` requests the Simple JSON project
+`pypi.py` collects index metadata; `contents.py` is the separate, opt-in wheel
+download boundary. `sync` requests the Simple JSON project
 index, not individual releases or distribution files. HTTP validators and
 freshness live in each project's manifest. A validated catalog generation holds
 file facts, the release universe and observed listing changes. Publishing its
@@ -67,7 +68,7 @@ into the PEP 440 history.
 Wheel History owns collection, selection, history and rendering. Wheel inspection
 belongs to the released Build Anatomy CLI. The optional `analysis` environment
 pins version 0.3.0; it does not import the sibling development checkout. The
-metadata-only milestone needs neither that environment nor wheel downloads.
+metadata-only workflow needs neither that environment nor wheel downloads.
 
 The chart permits any subset of platforms, including all or none. The
 “All current platforms” toggle affects only platforms in the latest stable
@@ -105,3 +106,56 @@ cards continue to use the established representative policy, while the range
 provides context. Yank filtering affects both selection and extrema. Each wheel
 counts once regardless of how many compatibility tags it advertises. Static
 HTML provides ranges and the latest selected series' wheel table without JavaScript.
+
+
+## Wheel content evidence
+
+`plan` selects the two latest stable releases in PEP 440 order and the same
+three default platform families as the chart. Each endpoint follows the existing
+representative policy, including the oldest available CPython and replacement
+build preference. Plans contain the exact file facts used for selection. The
+collector recomputes selection against the current catalog before downloading;
+a changed pair requires a new plan. Unavailable platforms and missing size/hash
+metadata remain explicit. File and byte budgets count new downloads per project,
+reserve complete pairs and do not charge cache hits. Defaults are six files and
+500 MB per project. There is no automatic historical backfill.
+
+Downloads allow only HTTPS on `files.pythonhosted.org`, including every redirect.
+Transfers are streamed into temporary files, bounded by the advertised size and
+verified against SHA-256. Build Anatomy 0.3.0 runs as a subprocess with a timeout;
+on POSIX systems it also has address-space, CPU-time and output-file limits.
+Neither wheel code nor native libraries are executed. Original wheel basenames
+are preserved for inspection, and temporary wheels are removed even on failure.
+
+Snapshots are schema- and producer-version checked, matched to catalog identity,
+size and digest, and their member totals reconciled. The installed analyzer also
+validates complete snapshots when comparing. Content cache identity combines
+filename, archive digest and producer version; identical archives under distinct
+filenames cannot inherit the wrong identity. The index distinguishes failed and
+complete inspections. Unselected and unavailable pairs are derived from the
+current selection, never represented as zero-sized content.
+
+Canonical snapshots are compressed with deterministic gzip and addressed by their
+uncompressed JSON digest. The contents index is switched atomically after its
+object exists. For this bounded registry, these small inventories are retained
+on `wheel-data` alongside catalog state, avoiding a separate storage service.
+Publication validates referenced objects and omits unreferenced files. Original
+wheel archives, comparison JSON (which repeats both inventories), and generated
+HTML are not committed. Git history retains older index states; the latest index
+also keeps previously collected snapshots for cache reuse.
+
+Offline rendering calls the pinned CLI on decompressed snapshots. Its comparison
+JSON is projected into category summaries and discarded; the self-contained HTML
+is published as a relative link. Category deltas plus ZIP overhead must reconcile
+to the full archive delta, which must also equal the PyPI byte difference.
+Unpacked totals are checked separately. ZIP overhead contributes only to compressed
+size. Categories are disjoint; directory and per-file views in the full report
+are alternative breakdowns, not additional bytes. Hashed library renames can
+appear as added/removed files; no causal explanation is inferred from filenames.
+
+Links from chart points and ranked changes require the exact pair of filenames
+and archive hashes, in addition to the platform and versions. Changing yank filters
+or representative files therefore cannot silently reuse the wrong comparison.
+The static comparison section remains anchored to the latest pair, independent
+of the chart's selected history window. Only small summaries enter the history
+page; full member inventories live in separate comparison reports.

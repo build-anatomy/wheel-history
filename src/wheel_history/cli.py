@@ -92,5 +92,101 @@ def render_command(
     click.echo(json.dumps(result, sort_keys=True))
 
 
+@main.command("plan")
+@click.option("--project")
+@click.option("--all", "all_projects", is_flag=True)
+@click.option(
+    "--max-files",
+    type=click.IntRange(min=0),
+    default=6,
+    show_default=True,
+    help="Maximum new downloads per project.",
+)
+@click.option(
+    "--max-bytes",
+    type=click.IntRange(min=0),
+    default=500_000_000,
+    show_default=True,
+    help="Maximum new download bytes per project.",
+)
+@click.option("--output", type=click.Path(path_type=Path), default="contents-plan.json")
+@click.pass_context
+def plan_command(ctx, project, all_projects, max_files, max_bytes, output):
+    """Plan the default platforms across the two latest stable releases."""
+    from packaging.utils import canonicalize_name
+
+    from .contents import plan_project
+    from .models import canonical_bytes
+    from .storage import atomic_write
+
+    registry, state_dir = ctx.obj
+    if bool(project) == all_projects:
+        raise click.UsageError("Choose exactly one of --project or --all")
+    projects = [
+        p
+        for p in load_registry(registry)
+        if all_projects or p.name == canonicalize_name(project or "")
+    ]
+    if not projects:
+        raise click.UsageError("Project is not in the registry")
+    plans = [
+        plan_project(p, Store(state_dir, p.name), max_files, max_bytes)
+        for p in projects
+    ]
+    atomic_write(output, canonical_bytes(dict(schema_version=1, projects=plans)))
+    for plan in plans:
+        click.echo(
+            f"{plan['project']}: {len(plan['files'])} wheels "
+            f"({sum(item['cached'] for item in plan['files'])} cached), "
+            f"{plan['download_bytes'] / 1e6:.1f} MB to download"
+        )
+        for pair in plan["pairs"]:
+            click.echo(
+                f"  {pair['label']}: {pair['baseline']} → {pair['candidate']} · {pair['state']}"
+            )
+    click.echo(f"Plan saved to {output}")
+
+
+@main.command("collect")
+@click.option(
+    "--plan", "plan_path", type=click.Path(exists=True, path_type=Path), required=True
+)
+@click.pass_context
+def collect_command(ctx, plan_path):
+    """Download planned wheels, inspect with Build Anatomy, then discard them."""
+    import httpx
+
+    from .contents import collect_project
+    from .storage import read_json
+
+    registry, state_dir = ctx.obj
+    projects = {p.name: p for p in load_registry(registry)}
+    document = read_json(plan_path)
+    if document.get("schema_version") != 1:
+        raise click.ClickException("Unsupported plan schema")
+    failed = False
+    try:
+        with httpx.Client(
+            timeout=60,
+            headers={
+                "User-Agent": "wheel-history/0.1 (build-anatomy)",
+                "Accept-Encoding": "identity",
+            },
+        ) as client:
+            for plan in document["projects"]:
+                project = projects[plan["project"]]
+                result = collect_project(
+                    project, Store(state_dir, project.name), plan, client
+                )
+                click.echo(json.dumps(result, sort_keys=True))
+                failed |= bool(result["failed"])
+    except (ValueError, KeyError, OSError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    if failed:
+        raise click.ClickException(
+            "Some wheel inspections failed; metadata and successful snapshots retained"
+        )
+
+
 if __name__ == "__main__":
     main()

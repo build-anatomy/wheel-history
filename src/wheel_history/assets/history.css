@@ -797,3 +797,36 @@ pre {
 #variants-table a {
   display: block;
 }
+
+.content-comparison {
+  border-top: 1px solid var(--line);
+  padding: 18px 0;
+}
+.content-comparison h3 {
+  margin: 0;
+}
+.content-totals,
+.content-contributors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  align-items: baseline;
+}
+.content-totals {
+  margin: 12px 0;
+}
+.content-totals strong {
+  margin-left: 6px;
+}
+.content-contributors {
+  color: var(--muted);
+  font-size: 13px;
+}
+.content-contributors strong {
+  color: var(--ink);
+  margin-left: 4px;
+}
+.content-total {
+  border-top: 2px solid var(--line);
+  font-weight: 600;
+}

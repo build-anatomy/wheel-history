@@ -36,7 +36,7 @@ install-browser = "python -m playwright install chromium"
 prepare-accessibility = "python tools/accessibility_assets.py"
 test-browser = "pytest tests/test_browser.py --run-browser"
 
-# Wheel contents are a later, opt-in phase. Never use the sibling core checkout.
+# Wheel inspection uses a released CLI and JSON boundary, not a sibling checkout.
 [feature.analysis.pypi-dependencies]
 build-anatomy = "==0.3.0"
 

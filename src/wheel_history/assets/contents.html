@@ -1,0 +1,22 @@
+<section class="panel" id="content-changes" aria-labelledby="content-heading">
+<div class="section-heading"><h2 id="content-heading">What changed inside the wheel?</h2><span class="badge">Build Anatomy</span></div>
+<p class="fine">The two latest stable releases on the default platforms, using each release's oldest available CPython wheel. Compressed changes explain the download; unpacked changes describe the installed payload.</p>
+{% for row in contents %}
+<article class="content-comparison">
+<div class="section-heading"><h3>{{ row.label }}</h3><span class="fine">{{ row.baseline }} → {{ row.candidate }}</span></div>
+{% if row.state == 'complete' %}
+<div class="content-totals"><span>Wheel (compressed) <strong>{{ row.summary.archive_bytes.delta|content_mb }}</strong></span><span>On disk (unpacked) <strong>{{ row.summary.uncompressed_bytes.delta|content_mb }}</strong></span><a href="{{ row.href }}">Explore file changes →</a></div>
+<p class="content-contributors">{% for r in row.categories[:3] if r.delta.compressed_bytes|abs >= 500 %}<span>{{ r.label }} <strong>{{ r.delta.compressed_bytes|content_mb }}</strong></span>{% endfor %}</p>
+<details><summary>Category breakdown and compared wheels</summary>
+<div class="scroll" tabindex="0"><table><caption>{{ row.label }} · size changes in MB</caption><thead><tr><th scope="col">Contents</th><th scope="col">Wheel (compressed)</th><th scope="col">On disk (unpacked)</th></tr></thead><tbody>
+{% for r in row.categories %}<tr><th scope="row">{{ r.label }}</th><td>{{ r.delta.compressed_bytes|content_mb }}</td><td>{{ r.delta.uncompressed_bytes|content_mb }}</td></tr>{% endfor %}
+<tr class="content-total"><th scope="row">Total change</th><td>{{ row.summary.archive_bytes.delta|content_mb }}</td><td>{{ row.summary.uncompressed_bytes.delta|content_mb }}</td></tr>
+</tbody></table></div>
+<p class="fine">Baseline: <code>{{ row.filenames[0] }}</code><br>Candidate: <code>{{ row.filenames[1] }}</code></p>
+{% for warning in row.warnings %}<p class="fine">{{ warning }}</p>{% endfor %}
+<p class="fine">ZIP overhead is included once in compressed totals. Renamed files, including libraries with hashes in their names, may appear as additions and removals in the detailed report.</p>
+</details>
+{% else %}<p class="fine">{{ row.reason }}</p>{% endif %}
+</article>
+{% else %}<p class="fine">Two stable releases with matching default platforms are needed for a content comparison.</p>{% endfor %}
+</section>

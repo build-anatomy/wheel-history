@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from wheel_history.contents import Contents
 from wheel_history.registry import load_registry
 from wheel_history.storage import Store
 
@@ -66,6 +67,7 @@ def snapshot(registry: Path, source: Path, destination: Path) -> None:
             paths.insert(
                 0, store.path / "catalogs" / f"{manifest['catalog_sha256']}.json"
             )
+        paths.extend(Contents(store).publication_files())
         for path in paths:
             files[path.relative_to(source)] = path.read_bytes()
     # Validate the entire input before replacing any existing state.

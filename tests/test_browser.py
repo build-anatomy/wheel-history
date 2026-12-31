@@ -341,3 +341,74 @@ def test_wheel_ranges_and_variant_details(browser, site, width):
         expect(page.locator("#wheel-variation")).to_be_hidden()
     finally:
         page.close()
+
+
+@pytest.fixture
+def content_evidence(monkeypatch):
+    """Keep UI checks independent of the analyzer process tested separately."""
+    from wheel_history.contents import plan_project
+
+    def reports(project, store, output):
+        pair = plan_project(project, store)["pairs"][0]
+        old, new = pair["wheels"]
+        change = new["size"] - old["size"]
+        report = output / "contents/demo.html"
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.write_text(
+            '<!doctype html><html lang="en"><title>Comparison</title><h1>Wheel comparison</h1></html>'
+        )
+        pair.update(
+            state="complete",
+            href="contents/demo.html",
+            filenames=[old["filename"], new["filename"]],
+            hashes=[old["sha256"], new["sha256"]],
+            summary={
+                k: dict(delta=change) for k in ("archive_bytes", "uncompressed_bytes")
+            },
+            categories=[
+                dict(
+                    label="Python code",
+                    delta=dict(compressed_bytes=change, uncompressed_bytes=change),
+                )
+            ],
+            warnings=["Wheel tags differ; compare the exact filenames."],
+        )
+        return [pair]
+
+    monkeypatch.setattr("wheel_history.content_reports.reports", reports)
+
+
+@pytest.mark.usefixtures("content_evidence")
+@pytest.mark.parametrize(
+    "site",
+    [(file("1.13", "cp310-cp310-manylinux_2_17_x86_64", yanked=True),)],
+    indirect=True,
+)
+@pytest.mark.parametrize("width", [1440, 390])
+def test_content_comparison_links_follow_exact_wheels(browser, site, width):
+    from playwright.sync_api import expect
+
+    page = browser.new_page(viewport={"width": width, "height": 1000})
+    try:
+        page.goto(site + "/project/demo/pypi-wheels/")
+        panel = page.get_by_role("region", name="What changed inside the wheel?")
+        expect(panel.get_by_role("link", name="Explore file changes")).to_be_visible()
+        panel.get_by_text("Category breakdown and compared wheels", exact=True).click()
+        expect(panel.get_by_role("rowheader", name="Python code")).to_be_visible()
+        scan(page)
+        expect(page.locator("#content-link a")).to_be_visible()
+        page.locator("#history-chart .chart-point").first.focus()
+        expect(page.locator("#content-link a")).to_have_count(0)
+        page.locator("#history-chart .chart-point").last.focus()
+        expect(page.locator("#content-link a")).to_be_visible()
+        # Enabling yanked wheels changes the representative. Do not link that
+        # different artifact to an analysis made for the original selection.
+        page.locator("#yanked").check()
+        expect(page.locator("#content-link a")).to_have_count(0)
+        page.locator("#yanked").uncheck()
+        page.locator("#content-link a").focus()
+        page.keyboard.press("Enter")
+        expect(page.get_by_role("heading", name="Wheel comparison")).to_be_visible()
+        assert page.url.endswith("/contents/demo.html")
+    finally:
+        page.close()

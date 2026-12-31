@@ -42,6 +42,10 @@ def mb(value: int | None, signed: bool = False) -> str:
     return f"{value / 1_000_000:+.1f} MB" if signed else f"{value / 1_000_000:.1f} MB"
 
 
+def content_mb(value: int) -> str:
+    return f"{value / 1e6:+.3f} MB"
+
+
 def size_range(spread: dict[str, Any]) -> str:
     if spread["minimum"] is None:
         return "Unknown"
@@ -408,6 +412,7 @@ def render(
     env.filters["checked_date"] = checked_date
     env.filters["size_range"] = size_range
     env.filters["mb"] = mb
+    env.filters["content_mb"] = content_mb
     env.filters["change"] = change_label
     models = [project_model(p, Store(state, p.name)) for p in projects]
     output.mkdir(parents=True, exist_ok=True)
@@ -440,6 +445,48 @@ def render(
         project = model["project"]
         route = f"project/{project.slug}/pypi-wheels/index.html"
         routes.append(route)
+        if not model["unavailable"]:
+            from .content_reports import reports
+
+            model["contents"] = reports(
+                project, Store(state, project.name), output / posixpath.dirname(route)
+            )
+            completed = [r for r in model["contents"] if r["state"] == "complete"]
+            for row in model["growth"] + model["shrinkage"]:
+                match = next(
+                    (
+                        r
+                        for r in completed
+                        if model["default"]
+                        and r["series"] == model["default"].id
+                        and r["candidate"] == row["version"]
+                        and r["baseline"] == row["previous_version"]
+                    ),
+                    None,
+                )
+                row["content_href"] = match["href"] if match else None
+            payload = json.loads(model["payload"])
+            payload["contents"] = [
+                {
+                    key: row[key]
+                    for key in (
+                        "series",
+                        "baseline",
+                        "candidate",
+                        "href",
+                        "filenames",
+                        "hashes",
+                    )
+                }
+                for row in model["contents"]
+                if row["state"] == "complete"
+            ]
+            model["payload"] = canonical_bytes(payload).decode().replace("<", "\\u003c")
+            routes.extend(
+                posixpath.join(posixpath.dirname(route), r["href"])
+                for r in model["contents"]
+                if r["state"] == "complete"
+            )
         page(route, "project.html", **model)
         if not model["unavailable"]:
             write_csv(
