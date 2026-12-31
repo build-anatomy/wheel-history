@@ -38,7 +38,10 @@ def fixture_site(root, prefix="/preview/", extra_files=()):
     invalid["filename"] = "<script>alert(1)</script>.whl".replace("/", "_")
     files.append(invalid)
     versions = [f"1.{i}" for i in range(14)] + ["1.14rc1"]
-    wheels, versions, api = parse_index(index(files, versions), "demo")
+    data = index(files, versions)
+    if any(w["size"] is None for w in files):
+        data["meta"]["api-version"] = "1.0"
+    wheels, versions, api = parse_index(data, "demo")
     state = root / "state"
     store = Store(state, "demo")
     store.publish(wheels, versions, api, "2026-12-31T12:00:00Z", {})

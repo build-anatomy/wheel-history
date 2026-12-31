@@ -325,6 +325,29 @@ def delta(old: int | None, new: int | None) -> Change:
     return {"bytes": change, "percent": percent}
 
 
+# Compare integer byte counts before rounding for display. Exactly 5% does not
+# qualify; every eligible file participates, including replacement builds.
+SPREAD_THRESHOLD_PERCENT = 5
+
+
+def size_spread(wheels: list[Wheel]) -> dict[str, Any]:
+    known = [w.size for w in wheels if w.size is not None]
+    low, high = min(known, default=None), max(known, default=None)
+    return dict(
+        minimum=low,
+        maximum=high,
+        known=len(known),
+        count=len(wheels),
+        flagged=(
+            len(known) > 1
+            and low is not None
+            and high is not None
+            and high * 100 > low * (100 + SPREAD_THRESHOLD_PERCENT)
+        ),
+        percent=100 * (high - low) / low if low and high is not None else None,
+    )
+
+
 def timeline(
     catalog: dict[str, Any],
     series: Series,
@@ -355,6 +378,7 @@ def timeline(
                 state="present" if wheel else "missing",
                 wheel=wheel.to_dict() if wheel else None,
                 equivalent_files=len(available),
+                spread=size_spread(available),
                 previous_version=previous["version"]
                 if comparable and previous
                 else None,

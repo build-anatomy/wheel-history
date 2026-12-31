@@ -44,6 +44,13 @@ version bounds and prerelease/yank filters persist in the URL. The chart's
 vertical axis rounds outward around sizes from **all** platforms in that range,
 so toggling a line cannot change the scale. Missing releases remain gaps.
 
+When wheels within a platform and release differ by more than 5%, the chart
+adds a minimum–maximum whisker beside the representative point. Select a point
+to inspect its range and expand a size-ordered table of wheels, including Python,
+ABI and platform tags. The representative is marked. The download-size card also
+shows the latest release's range when applicable. Ranges include all eligible
+files, follow the yanked-file filter and report how many sizes are known.
+
 Each project page separates one wheel's size, wheel coverage, and summed release
 volume. Coverage combines regular and free-threaded Python by platform, showing
 `cp314t`-style tags alongside regular Python tags. Platforms in the latest stable

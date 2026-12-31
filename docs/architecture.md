@@ -87,3 +87,21 @@ to the latest stable release, independent of chart filters. A separate table
 lists platforms absent from that release using their most recent stable,
 non-yanked wheel set; counts and Python tags describe that last release, not all
 historical files combined. Prerelease-only platforms are not labeled current.
+
+
+Within-release variation is computed separately from the representative trend.
+For each release and platform series, consider every eligible distinct wheel,
+including Python versions, threading modes and build tags. Draw a range only
+when at least two sizes are known and `maximum * 100 > minimum * 105`.
+Compare exact byte counts before rounding; a spread of exactly 5% is unflagged.
+The range shows observed file sizes, not uncertainty or a cause of growth.
+Unknown sizes are excluded from extrema and shown as incomplete coverage;
+zero-byte files remain zero, and a positive maximum with a zero minimum is
+flagged without calculating a percentage. A representative with unknown size
+has no dot, but other files may still establish a range.
+
+Selecting a release exposes a size-ordered wheel table. The chart and summary
+cards continue to use the established representative policy, while the range
+provides context. Yank filtering affects both selection and extrema. Each wheel
+counts once regardless of how many compatibility tags it advertises. Static
+HTML provides ranges and the latest selected series' wheel table without JavaScript.

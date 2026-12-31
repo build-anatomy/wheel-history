@@ -712,3 +712,86 @@ pre {
     margin-top: 0;
   }
 }
+
+/* Whiskers describe observed file sizes, independent of the connected line. */
+.wheel-range {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 2;
+  opacity: 0.65;
+}
+.chart-point {
+  cursor: pointer;
+}
+.chart-point:hover circle,
+.chart-point:focus-visible circle {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+.chart-point:focus-visible .wheel-range {
+  opacity: 1;
+  stroke-width: 3;
+}
+.wheel-variation {
+  margin: 16px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--blue);
+  border-radius: 6px;
+  background: #f5f8fe;
+}
+.wheel-variation h3 {
+  font-size: 15px;
+  margin: 0 0 4px;
+}
+.wheel-variation p {
+  margin: 6px 0;
+}
+#variation-summary {
+  font-size: 13px;
+}
+#variants-table {
+  font-size: 12px;
+  table-layout: fixed;
+  width: 100%;
+}
+#variants-table th:first-child {
+  width: 16%;
+}
+#variants-table th:nth-child(2) {
+  width: 18%;
+}
+#variants-table th:nth-child(3) {
+  width: 28%;
+}
+#variants-table code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#variants-table td {
+  vertical-align: top;
+}
+#variants-table .representative {
+  background: #eaf1fb;
+}
+#variants-table .badge {
+  display: inline-block;
+  margin-top: 5px;
+}
+.size-range-note {
+  color: #304e76;
+}
+@media (max-width: 480px) {
+  .wheel-variation {
+    padding: 10px;
+  }
+}
+
+#history-table td small,
+#variants-table td small {
+  display: block;
+  margin-top: 3px;
+}
+#variants-table a {
+  display: block;
+}

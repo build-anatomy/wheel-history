@@ -81,7 +81,7 @@ def test_history_controls_and_accessibility(browser, site, width):
         expect(page.get_by_label("Details for", exact=True)).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         scan(page)
-        page.locator("#history-chart circle").last.focus()
+        page.locator("#history-chart .chart-point").last.focus()
         expect(page.locator("#point-detail")).to_contain_text("1.13:")
         expect(page.locator("#point-detail")).to_contain_text("uploaded 2026-01-01")
         expect(page.locator("#point-detail")).not_to_contain_text("T12:00")
@@ -167,6 +167,11 @@ def test_no_javascript_has_meaningful_summary_and_table(browser, site):
         assert "12.6 MB" in page.locator("#summary-cards").inner_text()
         assert page.locator("#files-table tbody tr").count() > 0
         assert page.locator("#chart-legend").is_hidden()
+        assert page.locator("#history-chart .wheel-range").count() > 0
+        assert "1.0–12.6 MB" in page.locator("#variation-summary").inner_text()
+        page.locator("#wheel-variants summary").click()
+        assert page.locator("#variants-table tbody tr").count() == 2
+        assert "Representative" in page.locator("#variants-table").inner_text()
         page.get_by_text("Wheel values and explicit comparisons", exact=True).click()
         assert page.locator("#history-table").is_visible()
     finally:
@@ -197,7 +202,7 @@ def test_default_platforms_and_current_only_toggle(browser, site):
             "Windows x86-64",
         ]
         assert page.locator("#chart-legend button").all_text_contents() == expected
-        mac_point = page.locator('#history-chart circle[data-line="1"]').last
+        mac_point = page.locator('#history-chart .chart-point[data-line="1"]').last
         mac_point.focus()
         expect(mac_point).to_be_focused()
         mac_legend = page.locator("#chart-legend").get_by_role(
@@ -240,5 +245,99 @@ def test_default_platforms_and_current_only_toggle(browser, site):
         page.reload()
         expect(page.locator("#chart-legend button")).to_have_count(0)
         scan(page)
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize(
+    "site",
+    [
+        [
+            file("1.10", "cp311-cp311-macosx_11_0_arm64", size=10_000_000),
+            file("1.10", "cp312-cp312-macosx_14_0_arm64", size=10_500_001),
+            file("1.11", "cp311-cp311-macosx_11_0_arm64", size=10_000_000),
+            file("1.11", "cp312-cp312-macosx_14_0_arm64", size=10_500_000),
+            file("1.12", "cp311-cp311-macosx_11_0_arm64", size=10_000_000),
+            file("1.12", "cp312-cp312-macosx_14_0_arm64", size=5_000_000),
+            file("1.12", "cp313-cp313t-macosx_14_0_arm64", size=5_100_000),
+            file("1.13", "cp311-cp311-macosx_11_0_arm64", size=None),
+            file("1.13", "cp312-cp312-macosx_14_0_arm64", size=5_000_000),
+            file("1.13", "cp313-cp313-macosx_11_0_arm64", size=10_000_000),
+            file(
+                "1.13",
+                "cp314-cp314-macosx_14_0_arm64",
+                size=20_000_000,
+                yanked="withdrawn",
+            ),
+        ]
+    ],
+    indirect=True,
+)
+@pytest.mark.parametrize("width", [1440, 390])
+def test_wheel_ranges_and_variant_details(browser, site, width):
+    import re
+
+    from playwright.sync_api import expect
+
+    page = browser.new_page(viewport={"width": width, "height": 1000})
+    try:
+        page.goto(site + "/project/demo/pypi-wheels/")
+
+        def point(version):
+            return page.locator("#history-chart").get_by_role(
+                "button", name=re.compile(r"macOS ARM64 .* " + re.escape(version) + ":")
+            )
+
+        expect(point("1.10")).to_have_attribute("data-spread", "true")
+        expect(point("1.11")).to_have_attribute("data-spread", "false")
+        point("1.13").focus()
+        expect(point("1.13")).to_be_focused()
+        # Unknown representative size must not become a dot at zero. Other
+        # known files still establish a meaningful, keyboard-accessible range.
+        expect(point("1.13").locator("circle")).to_have_count(0)
+        expect(point("1.13").locator(".wheel-range")).to_have_count(1)
+        expect(page.locator("#variation-summary")).to_contain_text(
+            "Known sizes: 5.0–10.0 MB"
+        )
+        expect(page.locator("#variation-summary")).to_contain_text(
+            "Sizes known for 2 of 3"
+        )
+        expect(page.locator("#summary-cards article").first).to_contain_text(
+            "Known wheel sizes: 5.0–10.0 MB"
+        )
+        page.locator("#wheel-variants summary").click()
+        rows = page.locator("#variants-table tbody tr")
+        expect(rows).to_have_count(3)
+        expect(rows.last).to_contain_text("Unavailable")
+        expect(rows.last).to_contain_text("Representative")
+        expect(rows.first).to_contain_text("cp312-cp312")
+        expect(rows.first).to_contain_text("macosx_14_0_arm64")
+        page.locator("#yanked").check()
+        expect(page.locator("#variation-summary")).to_contain_text(
+            "Known sizes: 5.0–20.0 MB"
+        )
+        expect(rows).to_have_count(4)
+        expect(page.locator("#variants-table")).to_contain_text("Yanked")
+        page.locator("#yanked").uncheck()
+        point("1.12").focus()
+        point("1.12").press("Space")
+        expect(point("1.12")).to_be_focused()
+        expect(page.locator("#variation-context")).to_contain_text("Release 1.12")
+        expect(rows.locator("td:first-child")).to_have_text(
+            [
+                "5.0 MB5,000,000 bytes",
+                "5.1 MB5,100,000 bytes",
+                "10.0 MB10,000,000 bytes",
+            ]
+        )
+        page.reload()
+        expect(page.locator("#variation-context")).to_contain_text("Release 1.12")
+        page.locator("#wheel-variants summary").click()
+        scan(page)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        # Returning to a release at exactly the threshold hides the variation
+        # panel, even if a different release in the series is still flagged.
+        point("1.11").focus()
+        expect(page.locator("#wheel-variation")).to_be_hidden()
     finally:
         page.close()

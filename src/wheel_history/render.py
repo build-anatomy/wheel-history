@@ -23,6 +23,7 @@ from .metrics import file_match_key, release_delta, release_summary
 from .models import canonical_bytes
 from .registry import Project
 from .series import (
+    SPREAD_THRESHOLD_PERCENT,
     default_plot_series,
     default_series,
     family_key,
@@ -39,6 +40,28 @@ def mb(value: int | None, signed: bool = False) -> str:
     if value is None:
         return "Unavailable"
     return f"{value / 1_000_000:+.1f} MB" if signed else f"{value / 1_000_000:.1f} MB"
+
+
+def size_range(spread: dict[str, Any]) -> str:
+    if spread["minimum"] is None:
+        return "Unknown"
+    return f"{spread['minimum'] / 1e6:.1f}–{spread['maximum'] / 1e6:.1f} MB"
+
+
+def variant_rows(
+    files: list[dict[str, Any]], representative: str
+) -> list[dict[str, Any]]:
+    return [
+        dict(
+            w,
+            python_abi=sorted({"-".join(t.split("-", 2)[:2]) for t in w["tags"]}),
+            platforms=sorted({t.split("-", 2)[2] for t in w["tags"]}),
+            representative=w["filename"] == representative,
+        )
+        for w in sorted(
+            files, key=lambda w: (w["size"] is None, w["size"] or 0, w["filename"])
+        )
+    ]
 
 
 def checked_date(value: str | None) -> str:
@@ -85,6 +108,12 @@ def chart(
 
     width, height, left, bottom = 960, 220, 65, 185
     values = [r.get(metric) for r in rows]
+    values += [
+        r["spread"][bound]
+        for r in rows
+        if r.get("spread", {}).get("flagged")
+        for bound in ("minimum", "maximum")
+    ]
     lower, upper, step = axis_bounds(values if scale_values is None else scale_values)
     decimals = max(1, -math.floor(math.log10(step / 1_000_000)))
     svg = [
@@ -101,6 +130,14 @@ def chart(
     for i, row in enumerate(rows):
         x = left + i * 875 / max(1, len(rows) - 1)
         size = row.get(metric)
+        spread = row.get("spread", {})
+        if spread.get("flagged"):
+            y_low = bottom - (spread["minimum"] - lower) / (upper - lower) * 152
+            y_high = bottom - (spread["maximum"] - lower) / (upper - lower) * 152
+            text = f"{row['version']}: wheel sizes {size_range(spread)}; {spread['known']} of {spread['count']} sizes known"
+            svg.append(
+                f'<path class="wheel-range" d="M{x} {y_low}V{y_high}M{x - 5} {y_low}H{x + 5}M{x - 5} {y_high}H{x + 5}" role="img" aria-label="{escape(text)}"><title>{escape(text)}</title></path>'
+            )
         if size is None:
             previous = None
             continue
@@ -112,6 +149,10 @@ def chart(
         title = f"{row['version']}: {size:,} bytes" + (
             f" · {row['filename']}" if row.get("filename") else ""
         )
+        if spread.get("flagged"):
+            title += f" · wheel sizes vary: {size_range(spread)}"
+        if spread and spread["known"] < spread["count"]:
+            title += f" · sizes known for {spread['known']} of {spread['count']} wheels"
         if row.get("uploaded"):
             title += f" · uploaded {row['uploaded'][:10]}"
         svg.append(
@@ -198,6 +239,7 @@ def project_model(project: Project, store: Store) -> dict[str, Any]:
         default_platforms=default_ids,
         series_aliases=legacy_series_aliases(wheels),
         releases=releases,
+        spread_threshold_percent=SPREAD_THRESHOLD_PERCENT,
         files=projected,
         series=[dict(id=s.id, label=s.label, fields=s.fields) for s in series],
     )
@@ -208,6 +250,7 @@ def project_model(project: Project, store: Store) -> dict[str, Any]:
             filename=r["wheel"]["filename"] if r["wheel"] else "",
             uploaded=r["wheel"]["uploaded"] if r["wheel"] else None,
             connect=r["previous_version"] is not None,
+            spread=r["spread"],
         )
         for r in recent
     ]
@@ -242,6 +285,19 @@ def project_model(project: Project, store: Store) -> dict[str, Any]:
         reason=reason,
         rows=recent,
         latest=latest,
+        variants=variant_rows(
+            [
+                w
+                for w in projected
+                if latest
+                and selected
+                and w["series"] == selected.id
+                and w["version"] == latest["version"]
+                and not w["yanked"]
+            ],
+            latest["wheel"]["filename"] if latest else "",
+        ),
+        has_spread=any(r["spread"]["flagged"] for r in recent),
         latest_project=stable[-1]["version"] if stable else None,
         active_release=active_release,
         series=series,
@@ -350,6 +406,7 @@ def render(
         loader=FileSystemLoader(assets), autoescape=select_autoescape(["html"])
     )
     env.filters["checked_date"] = checked_date
+    env.filters["size_range"] = size_range
     env.filters["mb"] = mb
     env.filters["change"] = change_label
     models = [project_model(p, Store(state, p.name)) for p in projects]
