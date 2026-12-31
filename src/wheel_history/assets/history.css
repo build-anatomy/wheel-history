@@ -651,6 +651,9 @@ pre {
   gap: 16px;
   align-items: start;
 }
+.platform-grid-current {
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+}
 .platform-os {
   min-width: 0;
   margin: 0;
@@ -658,8 +661,8 @@ pre {
   border: 1px solid var(--line);
   border-radius: 6px;
 }
-/* Long platform tags need room: use the whole row and spread choices across
-   columns, instead of leaving a tall fourth OS box below three shorter ones. */
+/* Historical groups may contain many long tags; spread those choices across
+   the full row. Current OS groups fit side by side with their compact labels. */
 .platform-os-wide {
   grid-column: 1 / -1;
 }

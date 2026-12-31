@@ -20,18 +20,19 @@
 <label>From version<select id="range-start"></select></label>
 <label>Through version<select id="range-end"></select></label>
 </div>
-<fieldset class="platform-picker js-only" hidden><legend>Platforms to plot</legend>
+<fieldset class="platform-picker js-only" aria-describedby="platform-implementation-note" hidden><legend>Platforms to plot</legend>
+<p id="platform-implementation-note" class="fine">CPython unless another implementation is named.</p>
 <div class="platform-actions"><label><input id="all-platforms" type="checkbox"> All current platforms</label><span id="platform-count" class="fine" role="status"></span></div>
 {% for key, title in [('current', 'Current platforms'), ('historical', 'Historical and other platforms')] %}
 {% if platform_choices[key] or key == 'current' %}
 <section class="platform-section" aria-labelledby="platforms-{{ key }}">
 <h3 id="platforms-{{ key }}">{{ title }}</h3>
 <p class="fine">{% if key == 'current' %}Non-yanked wheels in the latest stable release, {{ latest_project or 'unavailable' }}.{% else %}Not available in {{ latest_project or 'a stable release' }}. Includes earlier releases, prerelease-only platforms and withdrawn wheels.{% endif %}</p>
-<div class="platform-grid">
+<div class="platform-grid{% if key == 'current' %} platform-grid-current{% endif %}">
 {% for group in platform_choices[key] %}
-<fieldset class="platform-os{% if group.name == 'Other' %} platform-os-wide{% endif %}"><legend>{{ group.name }}</legend>
+<fieldset class="platform-os{% if group.name == 'Other' and key != 'current' %} platform-os-wide{% endif %}"><legend>{{ group.name }}</legend>
 <div class="platform-options">
-{% for s in group.series %}<label><input class="platform-choice" type="checkbox" value="{{ s.id }}" data-current="{{ 'true' if key == 'current' else 'false' }}" {% if s.id in default_platforms %}checked{% endif %}><span>{{ s.label.removeprefix(group.name ~ ' ') }}</span></label>{% endfor %}
+{% for s in group.series %}<label><input class="platform-choice" type="checkbox" value="{{ s.id }}" data-current="{{ 'true' if key == 'current' else 'false' }}" {% if s.id in default_platforms %}checked{% endif %}><span>{{ s.label.replace(' · CPython', '').removeprefix(group.name ~ ' ') }}</span></label>{% endfor %}
 </div>
 </fieldset>
 {% else %}<p class="fine">No platforms available.</p>{% endfor %}
