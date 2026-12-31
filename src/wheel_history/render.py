@@ -356,7 +356,7 @@ def render(
         destination = output / "assets" / name
         destination.parent.mkdir(exist_ok=True)
         shutil.copyfile(assets / name, destination)
-    routes = ["pypi-wheels/index.html"]
+    routes = ["pypi-wheels/index.html", "index.html"]
 
     def page(route: str, template: str, **context: Any) -> None:
         parent = posixpath.dirname(route)
@@ -370,7 +370,13 @@ def render(
             )
         )
 
-    page(routes[0], "landing.html", models=models)
+    for route in routes:
+        page(
+            route,
+            "landing.html",
+            models=models,
+            project_root=posixpath.relpath("project", posixpath.dirname(route) or "."),
+        )
     for model in models:
         project = model["project"]
         route = f"project/{project.slug}/pypi-wheels/index.html"

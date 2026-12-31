@@ -2,10 +2,18 @@ name: CI
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
   pull_request:
     branches: [main]
 permissions:
   contents: read
+# Serialize refresh, state promotion and deployment together. PRs have their
+# own group and never receive publishing permissions.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   checks:
     runs-on: ubuntu-24.04-arm
@@ -38,3 +46,91 @@ jobs:
           pixi run --locked -e browser prepare-accessibility
       - name: Check fixture pages, interactions and accessibility
         run: pixi run --locked -e browser test-browser
+
+  pages-build:
+    needs: [checks, browser]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: prefix-dev/setup-pixi@v0.11.4
+        with:
+          pixi-version: v0.87.0
+          environments: default
+          cache-write: false
+      - name: Restore durable metadata
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: pixi run --locked python -m tools.pages restore --remote "https://github.com/$REPOSITORY.git"
+      - name: Refresh PyPI metadata
+        id: refresh
+        continue-on-error: true
+        run: pixi run --locked wheel-history sync --all
+      - name: Render last good catalogs and prepare state
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          pixi run --locked wheel-history render --offline --site-prefix "/${REPOSITORY#*/}/" --output site
+          pixi run --locked python -m tools.pages snapshot
+          echo "### Wheel History publication" >> "$GITHUB_STEP_SUMMARY"
+          echo "Metadata only; no wheels downloaded. Catalogs are retained on wheel-data." >> "$GITHUB_STEP_SUMMARY"
+          du -sh site publication >> "$GITHUB_STEP_SUMMARY"
+      - name: Report refresh failures
+        if: steps.refresh.outcome == 'failure'
+        run: |
+          echo "::warning::Some PyPI refreshes failed. Retained catalogs are published with freshness warnings."
+          echo "Some refreshes failed; see the refresh log and freshness warnings on project pages." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: wheel-state
+          path: publication/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-pages-artifact@v5.0.1
+        with:
+          path: site/
+
+  pages-state:
+    needs: pages-build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: prefix-dev/setup-pixi@v0.11.4
+        with:
+          pixi-version: v0.87.0
+          environments: default
+          cache-write: false
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: wheel-state
+          path: publication/
+      - name: Validate and retain metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          gh auth setup-git
+          pixi run --locked python -m tools.pages publish --state publication --remote "https://github.com/$REPOSITORY.git"
+
+  pages-deploy:
+    needs: [pages-build, pages-state]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5.0.1

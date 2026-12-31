@@ -82,5 +82,47 @@ fresh Linux machine. Set `BUILD_ANATOMY_CHROMIUM` to use an existing browser.
 The accessibility asset downloader is adapted from Build Anatomy; its license is
 in `tools/BUILD-ANATOMY-LICENSE`. The site uses the Build Anatomy logo.
 
-CI uses versioned actions. Before enabling workflows in a new remote repository,
-run `gh actions-lock` from an authenticated GitHub CLI to generate the lockfile.
+CI uses versioned actions. After changing action versions or adding actions,
+run `gh actions-lock` from an authenticated GitHub CLI and commit the lockfile.
+
+
+## GitHub Pages
+
+The **CI** workflow publishes after successful checks on `main`, every Monday,
+and when run manually on `main` from the Actions tab. Pull requests run only
+fixture-based checks. In **Settings → Pages**, select **GitHub Actions** as the
+build and deployment source. The site is served at
+<https://build-anatomy.github.io/wheel-history/>.
+
+Each publication refreshes PyPI metadata and renders the site offline. Failed
+project refreshes retain their last valid catalogs and display freshness
+warnings; a first run with no valid catalogs cannot deploy. Refresh status and
+publication sizes appear in the workflow logs and summary.
+
+The `wheel-data` branch is created automatically and stores validated manifests
+and the catalogs they reference, including listing-change history. It contains
+no wheels or generated HTML. Collection has read-only repository permissions;
+a separate job validates and commits state before Pages deploys. Runs are
+serialized so state writers cannot overlap. Changes to this branch do not
+trigger another publication.
+
+To restore the current data and rebuild locally:
+
+```sh
+pixi run python -m tools.pages restore --remote https://github.com/build-anatomy/wheel-history.git
+pixi run wheel-history render --offline --output site
+```
+
+For an older snapshot, fetch `wheel-data`, select a commit from its history,
+and extract its state into an empty directory:
+
+```sh
+git fetch upstream wheel-data
+git log FETCH_HEAD
+mkdir -p tmp/restore
+git archive <data-commit> state | tar -x -C tmp/restore
+pixi run wheel-history --state-dir tmp/restore/state render --offline --output tmp/restored-site
+```
+
+Do not delete `wheel-data` unless you intend to discard monitoring history.
+Temporary Actions artifacts can expire without losing this durable state.

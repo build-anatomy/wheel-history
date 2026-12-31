@@ -71,7 +71,7 @@ def test_history_controls_and_accessibility(browser, site, width):
 
     page.route("**/*", route)
     try:
-        page.goto(site + "/pypi-wheels/index.html")
+        page.goto(site + "/")
         scan(page)
         page.locator("pre").focus()
         expect(page.locator("pre")).to_be_focused()
