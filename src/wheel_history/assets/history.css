@@ -368,11 +368,13 @@ code {
 #files-table th:first-child {
   width: 54%;
 }
-#files-table td:nth-child(2) {
-  white-space: nowrap;
+#files-table th:nth-child(3) {
+  width: 22ch;
 }
+#files-table th:nth-child(2),
+#files-table td:nth-child(2),
 #files-table td:nth-child(3) {
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 .changes-grid {
   display: grid;

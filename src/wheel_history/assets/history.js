@@ -520,7 +520,7 @@
       .slice(start, start + 100)
       .map(
         (w) =>
-          `<tr><td><a href="${esc(w.url)}"><code>${esc(w.filename)}</code></a>${w.parse_error ? `<small>${esc(w.parse_error)}</small>` : ""}</td><td>${w.size == null ? "Unknown" : w.size.toLocaleString()}</td><td>${esc(w.uploaded || "Unknown")}</td><td>${w.parse_error ? "Unparsed" : w.yanked ? "Yanked" + (w.yank_reason ? ": " + esc(w.yank_reason) : "") : "Listed"}</td></tr>`,
+          `<tr><td><a href="${esc(w.url)}"><code>${esc(w.filename)}</code></a>${w.parse_error ? `<small>${esc(w.parse_error)}</small>` : ""}</td><td>${w.size == null ? "Unknown" : (w.size / 1e6).toFixed(3)}</td><td>${esc(w.uploaded ? w.uploaded.slice(0, 19).replace("T", " ") : "Unknown")}</td><td>${w.parse_error ? "Unparsed" : w.yanked ? "Yanked" + (w.yank_reason ? ": " + esc(w.yank_reason) : "") : "Listed"}</td></tr>`,
       )
       .join("");
     $("file-count").textContent = rows.length
