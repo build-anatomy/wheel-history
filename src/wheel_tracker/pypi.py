@@ -137,7 +137,12 @@ def sync(
                 sleep(2**attempt)
         raise ValueError("Request retry limit exhausted")
     except (ValueError, KeyError, TypeError, OSError, httpx.HTTPError) as exc:
-        store.status(checked, str(exc))
+        try:
+            store.status(checked, str(exc))
+        except (ValueError, KeyError, TypeError, OSError):
+            # A corrupt/unwritable manifest cannot record failure. Preserve it,
+            # report through the CLI, and let other projects refresh independently.
+            pass
         return dict(
             project=store.project, error=str(exc), requests=requests, bytes=transferred
         )

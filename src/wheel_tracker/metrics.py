@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import datetime
 from typing import Any
 
 from packaging.version import Version
@@ -35,7 +36,7 @@ def release_summary(wheels: list[Wheel], version: str) -> dict[str, Any]:
         version=version,
         count=len(files),
         bytes=total(files),
-        first_wheel_upload=min(dates) if dates else None,
+        first_wheel_upload=min(dates, key=datetime.fromisoformat) if dates else None,
         dated_files=len(dates),
         yanked=sum(w.yanked for w in files),
     )

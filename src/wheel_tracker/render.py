@@ -1,0 +1,359 @@
+"""Relocatable static pages; rendering has no network or analyzer calls."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import posixpath
+import shutil
+from collections import defaultdict
+from datetime import datetime
+from importlib.resources import files as resources
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+from packaging.version import Version
+
+from .metrics import release_delta, release_summary
+from .models import canonical_bytes
+from .registry import Project
+from .series import all_series, default_series, files_from, release_versions, timeline
+from .storage import Store
+
+
+def mb(value: int | None, signed: bool = False) -> str:
+    if value is None:
+        return "Unavailable"
+    return f"{value / 1_000_000:+.1f} MB" if signed else f"{value / 1_000_000:.1f} MB"
+
+
+def checked_date(value: str | None) -> str:
+    return (
+        datetime.fromisoformat(value).strftime("%d %b %Y, %H:%M UTC")
+        if value
+        else "unknown"
+    )
+
+
+def change_label(value: dict[str, Any]) -> str:
+    if value["bytes"] is None:
+        return "No adjacent comparable wheel"
+    percent = "" if value["percent"] is None else f" ({value['percent']:+.1f}%)"
+    return mb(value["bytes"], True) + percent
+
+
+def chart(
+    rows: list[dict[str, Any]],
+    *,
+    metric: str = "size",
+    label: str = "Wheel download size",
+) -> str:
+    # SVG is paired with an HTML table. Focusable points expose exact values;
+    # no SVG links are needed, avoiding SVG/HTML navigation interoperability bugs.
+    from html import escape
+
+    width, height, left, bottom = 960, 220, 65, 185
+    values = [r.get(metric) for r in rows]
+    maximum = max((v for v in values if v is not None), default=1) or 1
+    maximum *= 1.12
+    svg = [
+        f'<svg viewBox="0 0 {width} {height}" role="group" aria-label="{escape(label)}. Exact values are in the table below.">'
+    ]
+    for i in range(5):
+        y = bottom - i * 38
+        value = maximum * i / 4
+        svg.append(
+            f'<path d="M{left} {y}H940" class="gridline"/><text x="55" y="{y + 4}" text-anchor="end">{value / 1_000_000:.1f}</text>'
+        )
+    svg.append('<text x="8" y="18">MB</text>')
+    previous = None
+    for i, row in enumerate(rows):
+        x = left + i * 875 / max(1, len(rows) - 1)
+        size = row.get(metric)
+        if size is None:
+            previous = None
+            continue
+        y = bottom - size / maximum * 152
+        if previous is not None and row.get("connect", True):
+            svg.append(
+                f'<path d="M{previous[0]:.2f} {previous[1]:.2f}L{x:.2f} {y:.2f}" class="series-line"/>'
+            )
+        title = f"{row['version']}: {size:,} bytes" + (
+            f" · {row['filename']}" if row.get("filename") else ""
+        )
+        if row.get("uploaded"):
+            title += f" · uploaded {row['uploaded']}"
+        svg.append(
+            f'<circle cx="{x:.2f}" cy="{y:.2f}" r="5" tabindex="0" role="button" aria-label="{escape(title)}" data-version="{escape(row["version"])}"><title>{escape(title)}</title></circle>'
+        )
+        if i % max(1, (len(rows) + 7) // 8) == 0 or i == len(rows) - 1:
+            svg.append(
+                f'<text x="{x:.2f}" y="211" text-anchor="middle">{escape(row["version"])}</text>'
+            )
+        previous = (x, y)
+    return "".join(svg) + "</svg>"
+
+
+def project_model(project: Project, store: Store) -> dict[str, Any]:
+    catalog = store.load()
+    if catalog is None:
+        return dict(project=project, unavailable=True, status=store.manifest())
+    wheels = files_from(catalog)
+    series = all_series(wheels)
+    selected, reason = default_series(catalog, project)
+    versions = release_versions(catalog, prereleases=True, yanked=True)
+    canonical_versions = {Version(v): v for v in versions}
+    by_version: dict[str, list] = defaultdict(list)
+    for wheel in wheels:
+        if wheel.version is not None:
+            by_version[canonical_versions[Version(wheel.version)]].append(wheel)
+    releases = []
+    previous = []
+    for v in versions:
+        group = by_version[v]
+        row = release_summary(group, v)
+        row.update(
+            prerelease=Version(v).is_prerelease or Version(v).is_devrelease,
+            all_yanked=bool(group) and all(w.yanked for w in group),
+            accounting=release_delta(previous, group) if releases else None,
+        )
+        releases.append(row)
+        previous = group
+    rows = timeline(catalog, selected) if selected else []
+    recent = rows[-12:]
+    latest = next((r for r in reversed(rows) if r["wheel"]), None)
+    ranked = [r for r in rows if r["change"]["bytes"] is not None]
+    growth = sorted(
+        (r for r in ranked if r["change"]["bytes"] > 0),
+        key=lambda r: -r["change"]["bytes"],
+    )[:5]
+    shrinkage = sorted(
+        (r for r in ranked if r["change"]["bytes"] < 0),
+        key=lambda r: r["change"]["bytes"],
+    )[:5]
+    # The browser receives a compact projection, not the event journal or snapshots.
+    identities = {s.tags: s.id for s in series}
+    projected = []
+    for wheel in wheels:
+        row = wheel.to_dict()
+        row["series"] = identities.get(wheel.tags)
+        row["version"] = (
+            canonical_versions.get(Version(wheel.version)) if wheel.version else None
+        )
+        row.pop("tags")
+        projected.append(row)
+    payload = dict(
+        name=project.name,
+        default=selected.id if selected else None,
+        releases=releases,
+        files=projected,
+        series=[
+            dict(id=s.id, tags=s.tags, label=s.label, fields=s.fields) for s in series
+        ],
+    )
+    plotted = [
+        dict(
+            version=r["version"],
+            size=r["wheel"]["size"] if r["wheel"] else None,
+            filename=r["wheel"]["filename"] if r["wheel"] else "",
+            uploaded=r["wheel"]["uploaded"] if r["wheel"] else None,
+            connect=r["previous_version"] is not None,
+        )
+        for r in recent
+    ]
+    stable = [dict(r) for r in releases if not r["prerelease"] and not r["all_yanked"]]
+    # The no-JavaScript totals use the same visible predecessor as the browser.
+    # A hidden release candidate must not become the denominator for a stable row.
+    for i, row in enumerate(stable):
+        row["accounting"] = (
+            release_delta(
+                by_version[stable[i - 1]["version"]], by_version[row["version"]]
+            )
+            if i
+            else None
+        )
+    active_release = next(
+        (r for r in releases if latest and r["version"] == latest["version"]), None
+    )
+    matrix = []
+    if active_release:
+        for s in series:
+            group = [
+                w for w in by_version[active_release["version"]] if w.tags == s.tags
+            ]
+            if group:
+                matrix.append(
+                    dict(
+                        series=s,
+                        count=len(group),
+                        builds=sorted({w.build or "none" for w in group}),
+                    )
+                )
+    file_rows = sorted(
+        projected,
+        key=lambda w: (
+            Version(w["version"]) if w["version"] else Version("0"),
+            w["filename"],
+        ),
+        reverse=True,
+    )
+    return dict(
+        project=project,
+        unavailable=False,
+        status=store.manifest(),
+        default=selected,
+        reason=reason,
+        rows=recent,
+        latest=latest,
+        latest_project=stable[-1]["version"] if stable else None,
+        active_release=active_release,
+        series=series,
+        recent_growth=sorted(
+            (
+                r
+                for r in recent
+                if r["change"]["bytes"] is not None and r["change"]["bytes"] > 0
+            ),
+            key=lambda r: -r["change"]["bytes"],
+        )[:1],
+        recent_shrinkage=sorted(
+            (
+                r
+                for r in recent
+                if r["change"]["bytes"] is not None and r["change"]["bytes"] < 0
+            ),
+            key=lambda r: r["change"]["bytes"],
+        )[:1],
+        growth=growth,
+        shrinkage=shrinkage,
+        releases=stable,
+        matrix=matrix,
+        files=file_rows[:100],
+        file_count=len(file_rows),
+        unparsed=sum(w.parse_error is not None for w in wheels),
+        main_chart=chart(plotted),
+        volume_chart=chart(
+            [dict(version=r["version"], size=r["bytes"]) for r in stable[-12:]],
+            label="All listed wheels, summed release bytes",
+        ),
+        payload=json.dumps(payload, ensure_ascii=True, separators=(",", ":"))
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026"),
+        projected=projected,
+    )
+
+
+def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
+    out = io.StringIO(newline="")
+    columns = [
+        "filename",
+        "version",
+        "build",
+        "size",
+        "uploaded",
+        "yanked",
+        "yank_reason",
+        "series",
+        "sha256",
+        "requires_python",
+        "url",
+        "parse_error",
+    ]
+    writer = csv.DictWriter(out, fieldnames=columns, extrasaction="ignore")
+    writer.writeheader()
+    for row in rows:
+        # Spreadsheet formula injection is not needed to preserve metadata.
+        writer.writerow(
+            {
+                k: "'" + v
+                if isinstance(v, str) and v.startswith(("=", "+", "-", "@", "\t", "\r"))
+                else v
+                for k, v in row.items()
+                if k in columns
+            }
+        )
+    path.write_text(out.getvalue())
+
+
+def render(
+    projects: list[Project], state: Path, output: Path, *, site_prefix: str = "/"
+) -> dict[str, Any]:
+    parsed = urlsplit(site_prefix)
+    if (
+        parsed.scheme
+        or parsed.netloc
+        or parsed.query
+        or parsed.fragment
+        or not site_prefix.startswith("/")
+        or ".." in site_prefix.split("/")
+    ):
+        raise ValueError(
+            "site-prefix must be an absolute URL path without parent traversal"
+        )
+    prefix = "/" + site_prefix.strip("/") + "/" if site_prefix.strip("/") else "/"
+    if output.resolve() == state.resolve() or state.resolve().is_relative_to(
+        output.resolve()
+    ):
+        raise ValueError("Output must not contain the state directory")
+    assets = Path(str(resources("wheel_tracker").joinpath("assets")))
+    env = Environment(
+        loader=FileSystemLoader(assets), autoescape=select_autoescape(["html"])
+    )
+    env.filters["checked_date"] = checked_date
+    env.filters["mb"] = mb
+    env.filters["change"] = change_label
+    models = [project_model(p, Store(state, p.name)) for p in projects]
+    output.mkdir(parents=True, exist_ok=True)
+    for name in ("history.css", "history.js", "logo.svg"):
+        destination = output / "assets" / name
+        destination.parent.mkdir(exist_ok=True)
+        shutil.copyfile(assets / name, destination)
+    routes = ["pypi-wheels/index.html"]
+
+    def page(route: str, template: str, **context: Any) -> None:
+        parent = posixpath.dirname(route)
+        destination = output / route
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(
+            env.get_template(template).render(
+                asset=posixpath.relpath("assets", parent),
+                home=posixpath.relpath("pypi-wheels/index.html", parent),
+                **context,
+            )
+        )
+
+    page(routes[0], "landing.html", models=models)
+    for model in models:
+        project = model["project"]
+        route = f"project/{project.slug}/pypi-wheels/index.html"
+        routes.append(route)
+        page(route, "project.html", **model)
+        if not model["unavailable"]:
+            write_csv(
+                output / posixpath.dirname(route) / "files.csv", model["projected"]
+            )
+    summary = dict(
+        schema_version=1,
+        site_prefix=prefix,
+        routes=[prefix + r for r in routes],
+        projects=[
+            dict(
+                name=m["project"].name,
+                files=m.get("file_count", 0),
+                unparsed=m.get("unparsed", 0),
+                default_tags=list(m["default"].tags) if m.get("default") else [],
+                latest_release=m.get("latest_project"),
+            )
+            for m in models
+        ],
+    )
+    (output / "routes.json").write_bytes(canonical_bytes(summary))
+    summary["site_bytes"] = sum(
+        p.stat().st_size for p in output.rglob("*") if p.is_file()
+    )
+    summary["site_files"] = sum(1 for p in output.rglob("*") if p.is_file())
+    return summary

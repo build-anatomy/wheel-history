@@ -147,3 +147,23 @@ def test_unknown_sizes_and_equivalent_version_spellings():
         ]
         is None
     )
+
+
+def test_release_upload_date_orders_optional_fractional_seconds():
+    from wheel_tracker.metrics import release_summary
+    from wheel_tracker.models import parse_index
+
+    from .fixtures import file, index
+
+    wheels, _, _ = parse_index(
+        index(
+            [
+                file(uploaded="2026-01-01T00:00:00.123Z"),
+                file(tags="cp311-cp311-win_amd64", uploaded="2026-01-01T00:00:00Z"),
+            ]
+        ),
+        "demo",
+    )
+    assert (
+        release_summary(wheels, "1.0")["first_wheel_upload"] == "2026-01-01T00:00:00Z"
+    )

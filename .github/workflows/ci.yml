@@ -22,3 +22,19 @@ jobs:
           environments: default
           cache-write: ${{ matrix.task == 'test' }}
       - run: pixi run --locked ${{ matrix.task }}
+  browser:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: prefix-dev/setup-pixi@v0.11.4
+        with:
+          pixi-version: v0.87.0
+          environments: browser
+      - name: Install Chromium and pinned accessibility assets
+        run: |
+          pixi run --locked -e browser python -m playwright install --with-deps chromium
+          pixi run --locked -e browser prepare-accessibility
+      - name: Check fixture pages, interactions and accessibility
+        run: pixi run --locked -e browser test-browser

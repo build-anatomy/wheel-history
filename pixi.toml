@@ -26,6 +26,7 @@ lint = "ruff check src tests tools"
 format = "ruff format src tests tools"
 format-check = "ruff format --check src tests tools"
 typecheck = "pyrefly check"
+fixture-preview = "python -m tools.render_fixture"
 
 [feature.browser.dependencies]
 playwright-python = ">=1.56"

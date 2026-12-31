@@ -173,3 +173,13 @@ def test_registry_normalizes_and_rejects_duplicate_or_unsafe_slugs(tmp_path):
     path.write_text(entry.replace('slug="demo"', 'slug="../demo"'))
     with pytest.raises(ValueError, match="slug"):
         load_registry(path)
+
+
+def test_corrupt_manifest_returns_project_error_without_overwriting(tmp_path):
+    store = Store(tmp_path, "demo")
+    store.path.mkdir(parents=True)
+    manifest = store.path / "manifest.json"
+    manifest.write_text("{broken")
+    result = refresh(store, httpx.Response(304))
+    assert "error" in result and result["requests"] == 0
+    assert manifest.read_text() == "{broken"

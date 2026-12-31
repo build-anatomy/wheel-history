@@ -64,5 +64,33 @@ def sync_command(
         )
 
 
+@main.command("render")
+@click.option(
+    "--offline",
+    is_flag=True,
+    required=True,
+    help="Use saved catalogs only; no network access.",
+)
+@click.option(
+    "--output", type=click.Path(path_type=Path), default="site", show_default=True
+)
+@click.option("--site-prefix", default="/", show_default=True)
+@click.pass_context
+def render_command(
+    ctx: click.Context, offline: bool, output: Path, site_prefix: str
+) -> None:
+    """Render relocatable static history pages from saved metadata."""
+    from .render import render
+
+    registry, state_dir = ctx.obj
+    try:
+        result = render(
+            load_registry(registry), state_dir, output, site_prefix=site_prefix
+        )
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(json.dumps(result, sort_keys=True))
+
+
 if __name__ == "__main__":
     main()
