@@ -1,0 +1,15 @@
+[[projects]]
+name = "numpy"
+display_name = "NumPy"
+slug = "numpy"
+
+[[projects]]
+name = "scipy"
+display_name = "SciPy"
+slug = "scipy"
+
+[[projects]]
+name = "scikit-learn"
+display_name = "scikit-learn"
+slug = "scikit-learn"
+

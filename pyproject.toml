@@ -1,0 +1,33 @@
+[build-system]
+requires = ["flit_core>=3.11,<5"]
+build-backend = "flit_core.buildapi"
+
+[project]
+name = "wheel-tracker"
+version = "0.1.0.dev0"
+description = "Track comparable PyPI wheel sizes across releases."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["click>=8.1", "packaging>=25", "httpx>=0.28,<1", "jinja2>=3.1"]
+
+[project.scripts]
+tracker = "wheel_tracker.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff", "pyrefly"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.pyrefly]
+project-includes = ["src"]
+

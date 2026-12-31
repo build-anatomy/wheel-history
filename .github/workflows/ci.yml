@@ -1,0 +1,24 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      matrix:
+        task: [test, lint, format-check, typecheck]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: prefix-dev/setup-pixi@v0.11.4
+        with:
+          pixi-version: v0.87.0
+          environments: default
+          cache-write: ${{ matrix.task == 'test' }}
+      - run: pixi run --locked ${{ matrix.task }}

@@ -1,0 +1,45 @@
+[workspace]
+name = "wheel-tracker"
+version = "0.1.0.dev0"
+channels = ["conda-forge"]
+platforms = ["linux-aarch64", "linux-64", "osx-arm64"]
+
+[dependencies]
+python = "3.11.*"
+click = ">=8.1"
+packaging = ">=25"
+httpx = ">=0.28,<1"
+jinja2 = ">=3.1"
+pytest = ">=8"
+ruff = "*"
+pyrefly = "*"
+flit-core = ">=3.11,<5"
+pip = "*"
+
+[pypi-dependencies]
+wheel-tracker = { path = ".", editable = true }
+
+[tasks]
+tracker = "tracker"
+test = "pytest"
+lint = "ruff check src tests tools"
+format = "ruff format src tests tools"
+format-check = "ruff format --check src tests tools"
+typecheck = "pyrefly check"
+
+[feature.browser.dependencies]
+playwright-python = ">=1.56"
+
+[feature.browser.tasks]
+install-browser = "python -m playwright install chromium"
+prepare-accessibility = "python tools/accessibility_assets.py"
+test-browser = "pytest tests/test_browser.py --run-browser"
+
+# Wheel contents are a later, opt-in phase. Never use the sibling core checkout.
+[feature.analysis.pypi-dependencies]
+build-anatomy = "==0.3.0"
+
+[environments]
+browser = { features = ["browser"] }
+analysis = { features = ["analysis"] }
+
