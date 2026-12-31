@@ -658,6 +658,16 @@ pre {
   border: 1px solid var(--line);
   border-radius: 6px;
 }
+/* Long platform tags need room: use the whole row and spread choices across
+   columns, instead of leaving a tall fourth OS box below three shorter ones. */
+.platform-os-wide {
+  grid-column: 1 / -1;
+}
+.platform-os-wide .platform-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  column-gap: 16px;
+}
 .platform-os legend {
   padding: 0 6px;
   margin: 0;
