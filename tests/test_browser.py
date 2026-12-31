@@ -73,6 +73,8 @@ def test_history_controls_and_accessibility(browser, site, width):
     try:
         page.goto(site + "/pypi-wheels/index.html")
         scan(page)
+        page.locator("pre").focus()
+        expect(page.locator("pre")).to_be_focused()
         page.get_by_role("link", name="Explore history", exact=False).click()
         expect(page.locator("#series")).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

@@ -5,7 +5,7 @@
 {% for m in models %}<a class="project-card" href="../project/{{ m.project.slug }}/pypi-wheels/index.html"><p class="eyebrow">PyPI wheel history</p><h2>{{ m.project.display_name }}</h2>{% if m.unavailable %}<p>No metadata yet</p>{% else %}<p>{{ m.file_count }} listed wheels · {{ m.latest_project }} latest stable</p><strong class="card-value">{{ m.latest.wheel.size|mb if m.latest else 'Unavailable' }}</strong><p>{{ m.default.label if m.default else 'No series available' }}</p><small>{{ m.latest.version if m.latest else 'No matching release' }} · selected wheel, excluding dependencies</small>{% endif %}<span class="card-link">Explore history →</span></a>{% endfor %}
 </div>
 <section class="callout"><h2>One wheel. One consistent series.</h2><p>A larger release total may mean more platforms, not a larger download. Series group OS and CPU family, keeping manylinux, musllinux, and free-threaded Python separate. Each release uses its oldest available CPython wheel; replacement builds are selected automatically and missing releases stay visible. Metadata shows how much changed, but does not establish why.</p></section>
-<section><h2>Run it yourself</h2><pre><code>pixi run wheel-history sync --all
+<section><h2>Run it yourself</h2><pre tabindex="0"><code>pixi run wheel-history sync --all
 pixi run wheel-history render --offline --output site
 pixi run python -m http.server --directory site 8000</code></pre><p>Add projects in <code>projects.toml</code>. A metadata refresh requests one JSON index per project; it does not fetch wheels or compile upstream code.</p></section>
 {% endblock %}
