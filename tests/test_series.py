@@ -5,6 +5,7 @@ from wheel_tracker.models import parse_index
 from wheel_tracker.registry import Project
 from wheel_tracker.series import (
     Series,
+    all_series,
     compare_points,
     default_series,
     files_from,
@@ -37,7 +38,7 @@ def test_shrinking_wheels_and_expanding_coverage_reconcile():
     )
     assert release_summary(wheels, "1.1")["count"] == 2  # dual tag is one file
     s, reason = default_series(c, Project("demo", "Demo", "demo"))
-    assert s.preferred and "continuous" in reason
+    assert s.preferred and "oldest available CPython" in reason
     rows = timeline(c, s)
     assert rows[-1]["change"] == dict(bytes=-10, percent=-10)
 
@@ -67,29 +68,34 @@ def test_gaps_pre_releases_post_releases_and_yanks():
     assert compare_points(rows, "1.0", "1.2")["change"]["bytes"] == -20
 
 
-def test_build_ambiguity_is_never_silently_resolved():
+def test_replacement_builds_are_selected_numerically_without_breaking_history():
     c = catalog(
-        [file("1.0"), file("1.1"), file("1.1", build="1", size=120)], ["1.0", "1.1"]
+        [
+            file("1.0"),
+            file("1.1"),
+            file("1.1", build="2", size=120),
+            file("1.1", build="10", size=130),
+            file("1.2", size=140),
+        ],
+        ["1.0", "1.1", "1.2"],
     )
-    s = Series(files_from(c)[0].tags)
+    wheels = files_from(c)
+    s = Series(wheels[0].tags)
     rows = timeline(c, s)
-    assert rows[-1]["state"] == "ambiguous"
-    assert rows[-1]["change"]["bytes"] is None
-    assert timeline(c, s, build="")[-1]["change"]["bytes"] == 0
-    parts = release_delta(
-        release_files(files_from(c), "1.0"), release_files(files_from(c), "1.1")
-    )
-    assert parts["contributions"]["unresolved"] == 120
+    assert rows[1]["wheel"]["build"] == "10"
+    assert [r["change"]["bytes"] for r in rows] == [None, 30, 10]
+    assert compare_points(rows, "1.0", "1.1")["change"]["bytes"] == 30
+    # The series picks one replacement, but release volume still counts all files.
+    parts = release_delta(release_files(wheels, "1.0"), release_files(wheels, "1.1"))
+    assert parts["contributions"]["unresolved"] == 250
     assert parts["contributions"]["added"] == 0
-    with pytest.raises(ValueError, match="unambiguous"):
-        compare_points(rows, "1.0", "1.1")
 
 
-def test_policy_floor_and_free_threading_are_separate():
+def test_platform_families_ignore_python_and_policy_versions():
     tags = [
         A,
-        A.replace("manylinux2014_x86_64.manylinux_2_17", "manylinux_2_28"),
-        "cp313-cp313-manylinux_2_28_x86_64",
+        "cp312-cp312-manylinux_2_28_x86_64",
+        "cp313-cp313-manylinux_2_35_x86_64",
         "cp313-cp313t-manylinux_2_28_x86_64",
         "cp39-abi3-manylinux_2_17_x86_64",
         "pp39-pypy39_pp73-manylinux_2_17_x86_64",
@@ -99,36 +105,99 @@ def test_policy_floor_and_free_threading_are_separate():
         "cp311-cp311-win_arm64",
     ]
     c = catalog([file("1.0", t) for t in tags], ["1.0"])
-    from wheel_tracker.series import all_series
-
     series = all_series(files_from(c))
-    assert len(series) == 10
-    assert len({s.id for s in series}) == 10
-    assert next(s for s in series if "universal2" in s.tags[0]).fields["arch"] == [
+    assert len(series) == len({s.id for s in series}) == 7
+    regular = next(s for s in series if s.preferred)
+    assert {t.split("-")[0] for t in regular.tags} == {
+        "cp311",
+        "cp312",
+        "cp313",
+        "cp39",
+    }
+    assert next(s for s in series if "universal2" in s.label).fields["arch"] == [
         "universal2"
     ]
-    assert next(s for s in series if "musllinux" in s.tags[0]).fields["libc"] == [
-        "musl"
+    assert next(s for s in series if "musllinux" in s.label).fields["libc"] == [
+        "musllinux"
     ]
-    assert not next(s for s in series if "cp313t" in s.tags[0]).preferred
-    assert len([s for s in series if len(s.tags) == 2]) == 1
+    assert not next(s for s in series if "free-threaded" in s.label).preferred
+    assert len(files_from(c)) == 10  # grouping never merges the file inventory
 
 
-def test_default_longest_tail_does_not_stitch_or_skip_gaps():
-    newer = "cp312-cp312-manylinux_2_17_x86_64"
+@pytest.mark.parametrize(
+    "a,b",
+    [
+        ("cp39-cp39-manylinux2014_x86_64", "cp314-cp314-manylinux_2_28_x86_64"),
+        ("cp313-cp313t-manylinux_2_28_x86_64", "cp314-cp314t-manylinux_2_35_x86_64"),
+        ("cp39-cp39-macosx_10_9_x86_64", "cp314-cp314-macosx_14_0_x86_64"),
+        ("cp39-cp39-musllinux_1_1_aarch64", "cp314-cp314-musllinux_1_2_aarch64"),
+        ("cp39-cp39-win_arm64", "cp314-cp314-win_arm64"),
+    ],
+)
+def test_family_identity_is_stable_when_compatibility_tags_change(a, b):
+    old, new = Series((a,)), Series((b,))
+    assert old == new and old.id == new.id
+    assert Series(tuple(sorted((a, b)))) == old
+
+
+def test_platform_runtime_and_threading_boundaries():
+    tags = [
+        "cp313-cp313-manylinux_2_28_x86_64",
+        "cp313-cp313-manylinux_2_28_aarch64",
+        "cp313-cp313-musllinux_1_2_x86_64",
+        "cp313-cp313t-manylinux_2_28_x86_64",
+        "cp313-cp313-macosx_14_0_x86_64",
+        "cp313-cp313-macosx_14_0_universal2",
+        "cp313-cp313-win_amd64",
+        "pp39-pypy39_pp73-manylinux_2_28_x86_64",
+        "cp313-cp313-unknown_a",
+        "cp313-cp313-unknown_b",
+    ]
+    assert len({Series((t,)) for t in tags}) == len(tags)
+
+
+def test_oldest_representative_continues_across_python_and_policy_changes():
+    oldest = "cp39-cp39-manylinux2014_x86_64"
+    middle = "cp310-cp310-manylinux_2_17_x86_64"
+    newest = "cp312-cp312-manylinux_2_28_x86_64"
     c = catalog(
-        [file("1.0"), file("1.1"), file("1.2"), file("1.1", newer), file("1.2", newer)],
+        [
+            file("1.0", oldest, size=100),
+            file("1.0", middle, size=40),
+            file("1.1", oldest, size=110),
+            file("1.1", newest, size=200),
+            file("1.2", newest, size=90),
+        ],
         ["1.0", "1.1", "1.2"],
     )
     default, _ = default_series(c, Project("demo", "Demo", "demo"))
-    assert "cp311" in default.tags[0]
-    override, _ = default_series(c, Project("demo", "Demo", "demo", (newer,)))
-    assert override.tags == (newer,)
+    override, _ = default_series(c, Project("demo", "Demo", "demo", (newest,)))
+    assert default == override
+    rows = timeline(c, default)
+    assert [r["state"] for r in rows] == ["present"] * 3
+    assert [r["wheel"]["size"] for r in rows] == [100, 110, 90]
+    assert [r["change"]["bytes"] for r in rows] == [None, 10, -20]
+    assert [r["equivalent_files"] for r in rows] == [2, 2, 1]
     with pytest.raises(ValueError, match="not found"):
         default_series(c, Project("demo", "Demo", "demo", ("py2-none-any",)))
-    # The latest release drops cp311, so it cannot remain the default.
-    c = catalog([file("1.0"), file("1.1"), file("1.2", newer)], ["1.0", "1.1", "1.2"])
-    assert default_series(c, Project("demo", "Demo", "demo"))[0].tags == (newer,)
+
+
+def test_inventory_changes_keep_python_files_but_ignore_policy_versions():
+    c = catalog(
+        [
+            file("1.0", "cp39-cp39-manylinux2014_x86_64", size=100),
+            file("1.1", "cp39-cp39-manylinux_2_28_x86_64", size=90),
+            file("1.1", "cp310-cp310-manylinux_2_28_x86_64", size=80),
+        ],
+        ["1.0", "1.1"],
+    )
+    wheels = files_from(c)
+    parts = release_delta(release_files(wheels, "1.0"), release_files(wheels, "1.1"))
+    assert parts["contributions"] == dict(
+        matched=-10, added=80, removed=0, unresolved=0
+    )
+    assert parts["change"] == 70
+    assert len(all_series(wheels)) == 1
 
 
 def test_unknown_sizes_and_equivalent_version_spellings():

@@ -79,31 +79,73 @@ def test_history_controls_and_accessibility(browser, site, width):
         scan(page)
         page.locator("#history-chart circle").last.focus()
         expect(page.locator("#point-detail")).to_contain_text("1.13:")
-        expect(page.locator("#summary-cards")).to_contain_text(
-            "No adjacent comparable wheel"
+        expect(page.locator("#summary-cards")).to_contain_text("+1.6 MB")
+        expect(page.locator("#build")).to_have_count(0)
+        expect(page.locator("#order")).to_have_count(0)
+        bounds = page.locator("#history-chart svg").evaluate(
+            "s=>[s.dataset.yMin,s.dataset.yMax]"
+        )
+        page.locator("#all-platforms").check()
+        expect(page.locator("#chart-legend button")).to_have_count(2)
+        assert (
+            page.locator("#history-chart svg").evaluate(
+                "s=>[s.dataset.yMin,s.dataset.yMax]"
+            )
+            == bounds
         )
         page.locator("#window").select_option("all")
         page.reload()
         expect(page.locator("#window")).to_have_value("all")
-        page.get_by_text("Wheel values and explicit comparisons", exact=True).click()
-        expect(page.locator("#history-table")).to_contain_text(
-            "Ambiguous: choose a build tag"
+        expect(page.locator("#all-platforms")).to_be_checked()
+        expect(page.locator("#selected-file")).to_contain_text(
+            "cp312-cp312-manylinux_2_28"
         )
-        page.locator("#build").select_option("build:")
-        expect(page.locator("#summary-cards")).to_contain_text("+0.2 MB")
+        page.get_by_text("Wheel values and explicit comparisons", exact=True).click()
+        expect(page.locator("#history-table")).to_contain_text("demo-1.12-1-")
+        # Replacement builds are selected automatically; the change remains
+        # comparable when the next version has no build tag.
         page.locator("#from").select_option("1.0")
         page.locator("#to").select_option("1.13")
         page.get_by_role("button", name="Compare sizes").click()
         expect(page.locator("#pair-result")).to_contain_text(
             "Warning: this comparison crosses"
         )
-        page.get_by_text("More series options", exact=True).click()
+        page.locator("#range-start").select_option("1.9")
+        page.locator("#range-end").select_option("1.12")
+        expect(page.locator("#window")).to_have_value("custom")
+        page.reload()
+        expect(page.locator("#range-start")).to_have_value("1.9")
+        expect(page.locator("#range-end")).to_have_value("1.12")
+        assert page.locator("#history-table tbody th").all_text_contents() == [
+            "1.9",
+            "1.10",
+            "1.11",
+            "1.12",
+        ]
+        expect(page.locator("#summary-cards")).to_contain_text("11.0 MB")
+        # Coverage describes the latest stable release, even when the chart
+        # stops earlier. The free-threaded flag is in Python tags, not Platform.
+        expect(page.locator("#matrix-table caption")).to_contain_text("1.13")
+        windows = page.locator("#matrix-table tbody tr").filter(
+            has_text="Windows ARM64"
+        )
+        expect(windows.locator("td").first).to_have_text("cp313t")
+        expect(windows.locator("th")).to_have_text("Windows ARM64")
+
+        page.locator("#window").select_option("all")
         page.locator("#prereleases").check()
         expect(page.locator("#history-table")).to_contain_text("1.14rc1")
         page.locator("#file-search").fill("absentfilename")
         expect(page.locator("#file-count")).to_have_text("No matching files")
         page.locator("#file-search").fill("win_arm64")
         expect(page.locator("#file-count")).to_contain_text("1 matching files")
+        free_threaded = "Windows ARM64 · CPython (free-threaded)"
+        page.locator("#series").select_option(label=free_threaded)
+        expect(page.locator("#selected-file")).to_contain_text("cp313-cp313t-win_arm64")
+        page.locator("#all-platforms").uncheck()
+        expect(page.locator("#history-chart circle")).to_have_count(0)
+        expect(page.locator("#point-detail")).to_contain_text("Select a platform")
+        page.locator("#all-platforms").check()
         scan(page)
         assert not failures and not remote
     finally:

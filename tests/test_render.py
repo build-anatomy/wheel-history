@@ -9,7 +9,7 @@ from click.testing import CliRunner
 from wheel_tracker.cli import main
 from wheel_tracker.models import parse_index
 from wheel_tracker.registry import Project
-from wheel_tracker.render import project_model, render
+from wheel_tracker.render import axis_bounds, project_model, render
 from wheel_tracker.storage import Store
 
 from .fixtures import file, index
@@ -28,8 +28,11 @@ def fixture_site(root, prefix="/preview/"):
         file("1.12", build="1", size=11_000_000),
         file("1.13", tags="cp313-cp313t-win_arm64"),
         file("1.14rc1"),
+        file("1.0", tags="cp312-cp312-manylinux_2_28_x86_64", size=99_000_000),
+        file("1.13", tags="cp313-cp313-manylinux_2_35_x86_64", size=1_000_000),
     ]
     files[11]["size"] = 8_000_000
+    files[13] = file("1.13", tags="cp312-cp312-manylinux_2_28_x86_64", size=12_600_000)
     invalid = file()
     invalid["filename"] = "<script>alert(1)</script>.whl".replace("/", "_")
     files.append(invalid)
@@ -67,7 +70,7 @@ def test_offline_render_links_escaping_and_determinism(tmp_path, monkeypatch):
     page = (output / "project/demo/pypi-wheels/index.html").read_text()
     assert "Demo &lt;package&gt;" in page
     assert "<script>alert(1)" not in page
-    assert "application/json" in page and "No adjacent comparable wheel" in page
+    assert "application/json" in page and "Representative wheel" in page
     for path in output.rglob("*.html"):
         parser = Links()
         parser.feed(path.read_text())
@@ -132,3 +135,15 @@ def test_stable_volume_compares_visible_predecessor(tmp_path):
     store.publish(wheels, versions, api, "2026-12-31T12:00:00Z", {})
     model = project_model(Project("demo", "Demo", "demo"), store)
     assert model["releases"][-1]["accounting"]["contributions"]["matched"] == 20
+
+
+@pytest.mark.parametrize(
+    "values",
+    [[], [None], [0], [35_000_000], [30_100_000, 37_900_000], [1, 200_000_000]],
+)
+def test_chart_axis_encloses_values_and_handles_flat_or_missing_data(values):
+    lower, upper, step = axis_bounds(values)
+    assert lower < upper and step > 0
+    assert all(lower <= value <= upper for value in values if value is not None)
+    if values == [30_100_000, 37_900_000]:
+        assert lower == 30_000_000 and upper == 38_000_000

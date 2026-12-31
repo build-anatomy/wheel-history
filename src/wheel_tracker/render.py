@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import posixpath
 import shutil
 from collections import defaultdict
@@ -17,10 +18,19 @@ from urllib.parse import urlsplit
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from packaging.version import Version
 
-from .metrics import release_delta, release_summary
+from .coverage import platform_coverage
+from .metrics import file_match_key, release_delta, release_summary
 from .models import canonical_bytes
 from .registry import Project
-from .series import all_series, default_series, files_from, release_versions, timeline
+from .series import (
+    all_series,
+    default_series,
+    family_key,
+    files_from,
+    release_versions,
+    selection_order,
+    timeline,
+)
 from .storage import Store
 
 
@@ -45,11 +55,28 @@ def change_label(value: dict[str, Any]) -> str:
     return mb(value["bytes"], True) + percent
 
 
+def axis_bounds(values: list[int | None]) -> tuple[float, float, float]:
+    """Round outward to readable ticks, without forcing a zero baseline."""
+    known = [v for v in values if v is not None]
+    if not known:
+        return 0, 1_000_000, 250_000
+    low, high = min(known), max(known)
+    span = high - low or max(high * 0.1, 1)
+    rough = span / 4
+    power = 10 ** math.floor(math.log10(rough))
+    step = next(n for n in (1, 2, 2.5, 5, 10) if n >= rough / power) * power
+    lower, upper = math.floor(low / step) * step, math.ceil(high / step) * step
+    if lower == upper:
+        lower, upper = max(0, lower - step), upper + step
+    return lower, upper, step
+
+
 def chart(
     rows: list[dict[str, Any]],
     *,
     metric: str = "size",
     label: str = "Wheel download size",
+    scale_values: list[int | None] | None = None,
 ) -> str:
     # SVG is paired with an HTML table. Focusable points expose exact values;
     # no SVG links are needed, avoiding SVG/HTML navigation interoperability bugs.
@@ -57,16 +84,16 @@ def chart(
 
     width, height, left, bottom = 960, 220, 65, 185
     values = [r.get(metric) for r in rows]
-    maximum = max((v for v in values if v is not None), default=1) or 1
-    maximum *= 1.12
+    lower, upper, step = axis_bounds(values if scale_values is None else scale_values)
+    decimals = max(1, -math.floor(math.log10(step / 1_000_000)))
     svg = [
         f'<svg viewBox="0 0 {width} {height}" role="group" aria-label="{escape(label)}. Exact values are in the table below.">'
     ]
-    for i in range(5):
-        y = bottom - i * 38
-        value = maximum * i / 4
+    for i in range(round((upper - lower) / step) + 1):
+        value = lower + i * step
+        y = bottom - (value - lower) / (upper - lower) * 152
         svg.append(
-            f'<path d="M{left} {y}H940" class="gridline"/><text x="55" y="{y + 4}" text-anchor="end">{value / 1_000_000:.1f}</text>'
+            f'<path d="M{left} {y}H940" class="gridline"/><text x="55" y="{y + 4}" text-anchor="end">{value / 1_000_000:.{decimals}f}</text>'
         )
     svg.append('<text x="8" y="18">MB</text>')
     previous = None
@@ -76,7 +103,7 @@ def chart(
         if size is None:
             previous = None
             continue
-        y = bottom - size / maximum * 152
+        y = bottom - (size - lower) / (upper - lower) * 152
         if previous is not None and row.get("connect", True):
             svg.append(
                 f'<path d="M{previous[0]:.2f} {previous[1]:.2f}L{x:.2f} {y:.2f}" class="series-line"/>'
@@ -102,7 +129,23 @@ def project_model(project: Project, store: Store) -> dict[str, Any]:
     if catalog is None:
         return dict(project=project, unavailable=True, status=store.manifest())
     wheels = files_from(catalog)
-    series = all_series(wheels)
+    # Put the default and commonly used CPU families within the visible part
+    # of the checkbox list; less common and historical platforms remain available.
+    series = sorted(
+        all_series(wheels),
+        key=lambda s: (
+            not s.preferred,
+            "CPython (GIL enabled)" not in s.fields["runtime"],
+            min(
+                (
+                    {"x86_64": 0, "aarch64": 1, "universal2": 2}.get(a, 3)
+                    for a in s.fields["arch"]
+                ),
+                default=3,
+            ),
+            s.label,
+        ),
+    )
     selected, reason = default_series(catalog, project)
     versions = release_versions(catalog, prereleases=True, yanked=True)
     canonical_versions = {Version(v): v for v in versions}
@@ -135,24 +178,28 @@ def project_model(project: Project, store: Store) -> dict[str, Any]:
         key=lambda r: r["change"]["bytes"],
     )[:5]
     # The browser receives a compact projection, not the event journal or snapshots.
-    identities = {s.tags: s.id for s in series}
+    identities = {s.key: s.id for s in series}
+    # Export an ordinal computed by the same policy as the HTML view. The
+    # browser can select representatives without reimplementing tag ordering.
+    selection_ranks = {
+        wheel.filename: i for i, wheel in enumerate(selection_order(wheels))
+    }
     projected = []
     for wheel in wheels:
         row = wheel.to_dict()
-        row["series"] = identities.get(wheel.tags)
+        row["series"] = identities.get(family_key(wheel.tags))
+        row["match_key"] = file_match_key(wheel)
+        row["selection_rank"] = selection_ranks[wheel.filename]
         row["version"] = (
             canonical_versions.get(Version(wheel.version)) if wheel.version else None
         )
-        row.pop("tags")
         projected.append(row)
     payload = dict(
         name=project.name,
         default=selected.id if selected else None,
         releases=releases,
         files=projected,
-        series=[
-            dict(id=s.id, tags=s.tags, label=s.label, fields=s.fields) for s in series
-        ],
+        series=[dict(id=s.id, label=s.label, fields=s.fields) for s in series],
     )
     plotted = [
         dict(
@@ -178,20 +225,7 @@ def project_model(project: Project, store: Store) -> dict[str, Any]:
     active_release = next(
         (r for r in releases if latest and r["version"] == latest["version"]), None
     )
-    matrix = []
-    if active_release:
-        for s in series:
-            group = [
-                w for w in by_version[active_release["version"]] if w.tags == s.tags
-            ]
-            if group:
-                matrix.append(
-                    dict(
-                        series=s,
-                        count=len(group),
-                        builds=sorted({w.build or "none" for w in group}),
-                    )
-                )
+    coverage = platform_coverage(wheels, stable[-1]["version"] if stable else None)
     file_rows = sorted(
         projected,
         key=lambda w: (
@@ -230,11 +264,21 @@ def project_model(project: Project, store: Store) -> dict[str, Any]:
         growth=growth,
         shrinkage=shrinkage,
         releases=stable,
-        matrix=matrix,
+        coverage=coverage,
         files=file_rows[:100],
         file_count=len(file_rows),
         unparsed=sum(w.parse_error is not None for w in wheels),
-        main_chart=chart(plotted),
+        main_chart=chart(
+            plotted,
+            scale_values=[
+                w.size
+                for w in wheels
+                if not w.yanked
+                and w.version
+                and canonical_versions[Version(w.version)]
+                in {r["version"] for r in recent}
+            ],
+        ),
         volume_chart=chart(
             [dict(version=r["version"], size=r["bytes"]) for r in stable[-12:]],
             label="All listed wheels, summed release bytes",
@@ -345,7 +389,7 @@ def render(
                 name=m["project"].name,
                 files=m.get("file_count", 0),
                 unparsed=m.get("unparsed", 0),
-                default_tags=list(m["default"].tags) if m.get("default") else [],
+                default_series=m["default"].label if m.get("default") else None,
                 latest_release=m.get("latest_project"),
             )
             for m in models

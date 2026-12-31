@@ -1,10 +1,10 @@
-"""Pure selection policy: a series is an exact expanded compatibility-tag set."""
+"""Platform/runtime families and deterministic representative wheel selection."""
 
 from __future__ import annotations
 
 import re
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
 from packaging.version import InvalidVersion, Version
@@ -13,93 +13,143 @@ from .models import Wheel, canonical_bytes, digest, load_wheel
 from .registry import Project
 
 
+def platform_family(platform: str) -> tuple[str, str, str]:
+    """Discard policy versions, retaining OS, CPU family and Linux libc family.
+
+    Unknown tags stay distinct. A universal2 wheel is one multi-architecture
+    artifact, not two files attributed independently to Intel and ARM.
+    """
+    if platform == "any":
+        return "Any OS", "any", ""
+    if platform.startswith("win"):
+        return (
+            "Windows",
+            {"win32": "x86", "win_amd64": "x86_64", "win_arm64": "aarch64"}.get(
+                platform, platform
+            ),
+            "",
+        )
+    match = re.fullmatch(r"macosx_\d+_\d+_(.+)", platform)
+    if match:
+        return "macOS", {"arm64": "aarch64"}.get(match[1], match[1]), ""
+    match = re.fullmatch(r"(manylinux|musllinux)_\d+_\d+_(.+)", platform)
+    if match:
+        return "Linux", match[2], match[1]
+    match = re.fullmatch(r"manylinux(?:1|2010|2014)_(.+)", platform)
+    if match:
+        return "Linux", match[1], "manylinux"
+    if platform.startswith("linux_"):
+        return "Linux", platform.removeprefix("linux_"), "unspecified libc"
+    return "Other", platform, ""
+
+
+def runtime_family(interpreter: str, abi: str) -> str:
+    if re.fullmatch(r"cp\d+", interpreter):
+        return (
+            "CPython (free-threaded)"
+            if re.fullmatch(r"cp\d+t.*|abi3t", abi)
+            else "CPython (GIL enabled)"
+        )
+    if re.fullmatch(r"pp\d+", interpreter):
+        return "PyPy"
+    if re.fullmatch(r"py\d+", interpreter):
+        return "Python"
+    return interpreter  # Do not guess the meaning of an unknown interpreter tag.
+
+
+def family_key(tags: tuple[str, ...]) -> tuple[tuple[str, str, str, str], ...]:
+    return tuple(
+        sorted(
+            {
+                (*platform_family(platform), runtime_family(interpreter, abi))
+                for interpreter, abi, platform in (tag.split("-", 2) for tag in tags)
+            }
+        )
+    )
+
+
 @dataclass(frozen=True)
 class Series:
-    tags: tuple[str, ...]
+    # Tags are retained as evidence, but equality and IDs depend only on families.
+    # Adding a CPython version or a new manylinux floor cannot change a series ID.
+    tags: tuple[str, ...] = field(compare=False)
+    key: tuple[tuple[str, str, str, str], ...] = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "key", family_key(self.tags))
 
     @property
     def id(self) -> str:
-        return digest(canonical_bytes(self.tags))[:20]
+        return digest(canonical_bytes(["platform-family-v1", self.key]))[:20]
 
     @property
     def fields(self) -> dict[str, list[str]]:
-        interpreters, abis, platforms = (set() for _ in range(3))
-        for tag in self.tags:
-            interpreter, abi, platform = tag.split("-", 2)
-            interpreters.add(interpreter)
-            abis.add(abi)
-            platforms.add(platform)
-        oses, arches, libc, floors = (set() for _ in range(4))
-        for platform in platforms:
-            if platform == "any":
-                oses.add("Any OS")
-                arches.add("any")
-            elif platform.startswith("win"):
-                oses.add("Windows")
-                arches.add(
-                    {"win32": "x86", "win_amd64": "x86_64", "win_arm64": "aarch64"}.get(
-                        platform, platform
-                    )
-                )
-            elif platform.startswith("macosx_"):
-                oses.add("macOS")
-                match = re.fullmatch(r"macosx_(\d+)_(\d+)_(.+)", platform)
-                if match:
-                    floors.add(f"macOS {match[1]}.{match[2]}")
-                    arches.add(match[3])
-                else:
-                    arches.add(platform)
-            elif platform.startswith(("manylinux", "musllinux", "linux_")):
-                oses.add("Linux")
-                match = re.fullmatch(
-                    r"(manylinux|musllinux)_(\d+)_(\d+)_(.+)", platform
-                )
-                legacy = re.fullmatch(r"manylinux(1|2010|2014)_(.+)", platform)
-                if match:
-                    family = "glibc" if match[1] == "manylinux" else "musl"
-                    libc.add(family)
-                    floors.add(f"{family} {match[2]}.{match[3]}")
-                    arches.add(match[4])
-                elif legacy:
-                    libc.add("glibc")
-                    floors.add(
-                        "glibc "
-                        + {"1": "2.5", "2010": "2.12", "2014": "2.17"}[legacy[1]]
-                    )
-                    arches.add(legacy[2])
-                else:
-                    arches.add(platform.removeprefix("linux_"))
-                    libc.add("unspecified")
-            else:
-                oses.add("Other")
-                arches.add(platform)
-        return {
-            key: sorted(value)
-            for key, value in dict(
-                interpreter=interpreters,
-                abi=abis,
-                platform=platforms,
-                os=oses,
-                arch=arches,
-                libc=libc,
-                floor=floors,
-            ).items()
+        parsed = [tag.split("-", 2) for tag in self.tags]
+        fields = {
+            name: sorted({row[i] for row in self.key if row[i]})
+            for i, name in enumerate(("os", "arch", "libc", "runtime"))
         }
+        fields.update(
+            {
+                name: sorted({row[i] for row in parsed})
+                for i, name in enumerate(("interpreter", "abi", "platform"))
+            }
+        )
+        return fields
 
     @property
     def label(self) -> str:
-        f = self.fields
-        return " · ".join(
-            ", ".join(f[k])
-            for k in ("interpreter", "abi", "os", "arch", "floor")
-            if f[k]
+        cpu_names = {
+            "x86_64": "x86-64",
+            "aarch64": "ARM64",
+            "universal2": "universal2 (x86-64 + ARM64)",
+        }
+        return " / ".join(
+            " · ".join(
+                filter(None, (f"{os} {cpu_names.get(arch, arch)}", libc, runtime))
+            )
+            for os, arch, libc, runtime in self.key
         )
 
     @property
     def preferred(self) -> bool:
-        return all(
-            re.fullmatch(r"cp3\d+-cp3\d+-manylinux[^-]*_x86_64", t) for t in self.tags
-        )
+        return self.key == (("Linux", "x86_64", "manylinux", "CPython (GIL enabled)"),)
+
+
+def representative_rank(wheel: Wheel) -> tuple:
+    """Choose by Python version and tags, never by size or upload timestamp.
+
+    Other ABI/platform variants at the same Python version use a stable tag
+    ordering. Build replacements are resolved separately by their highest tag.
+    The original filename is always available to inspect that choice.
+    """
+    versions = []
+    for tag in wheel.tags:
+        interpreter = tag.split("-", 1)[0]
+        match = re.fullmatch(r"(?:cp|pp|py)(\d)(\d*)", interpreter)
+        if match:
+            versions.append((int(match[1]), int(match[2] or 0)))
+    return min(versions, default=(999, 999)), wheel.tags
+
+
+def build_priority(wheel: Wheel) -> tuple[int, str, str]:
+    """Numeric build number, then suffix; an absent build precedes numbered ones."""
+    match = re.fullmatch(r"(\d+)(.*)", wheel.build)
+    return (
+        (int(match[1]), match[2], wheel.filename) if match else (-1, "", wheel.filename)
+    )
+
+
+def selection_order(wheels: list[Wheel]) -> list[Wheel]:
+    # Stable sorts put the oldest Python/tag variant first, with its highest
+    # build number preferred. This same ordering is exported for the browser.
+    return sorted(
+        sorted(wheels, key=build_priority, reverse=True), key=representative_rank
+    )
+
+
+def representative_wheel(wheels: list[Wheel]) -> Wheel | None:
+    return selection_order(wheels)[0] if wheels else None
 
 
 def files_from(catalog: dict[str, Any]) -> list[Wheel]:
@@ -145,17 +195,18 @@ def members(
         for w in wheels
         if w.version is not None
         and Version(w.version) == Version(version)
-        and w.tags == series.tags
+        and family_key(w.tags) == series.key
         and (yanked or not w.yanked)
         and (build is None or w.build == build)
     ]
 
 
 def all_series(wheels: list[Wheel]) -> list[Series]:
-    return [
-        Series(tags)
-        for tags in sorted({w.tags for w in wheels if w.tags and not w.parse_error})
-    ]
+    groups: dict[tuple, set[str]] = defaultdict(set)
+    for wheel in wheels:
+        if wheel.tags and not wheel.parse_error:
+            groups[family_key(wheel.tags)].update(wheel.tags)
+    return [Series(tuple(sorted(tags))) for _, tags in sorted(groups.items())]
 
 
 def default_series(
@@ -164,34 +215,37 @@ def default_series(
     wheels = files_from(catalog)
     available = all_series(wheels)
     if project.default_tags:
-        selected = next((s for s in available if s.tags == project.default_tags), None)
+        desired = family_key(project.default_tags)
+        selected = next((s for s in available if s.key == desired), None)
         if selected is None:
-            raise ValueError(f"Configured default_tags not found for {project.name}")
-        return selected, "Project-configured exact series"
+            raise ValueError(
+                f"Configured default_tags family not found for {project.name}"
+            )
+        return selected, "Project-configured platform family"
     releases = release_versions(catalog)
     if not available or not releases:
         return None, "No parsed stable wheel series available"
-    counts_by_key: dict[tuple[Version, tuple[str, ...]], int] = defaultdict(int)
+    groups: dict[tuple, list[Wheel]] = defaultdict(list)
     for wheel in wheels:
         if wheel.version is not None and not wheel.yanked:
-            counts_by_key[Version(wheel.version), wheel.tags] += 1
-    latest = [s for s in available if counts_by_key[Version(releases[-1]), s.tags]]
+            groups[Version(wheel.version), family_key(wheel.tags)].append(wheel)
+    latest = [s for s in available if groups[Version(releases[-1]), s.key]]
     candidates = [s for s in latest if s.preferred] or latest or available
 
     def rank(series: Series) -> tuple:
-        counts = [counts_by_key[Version(v), series.tags] for v in releases]
+        counts = [int(bool(groups[Version(v), series.key])) for v in releases]
         tail = 0
         for count in reversed(counts):
             if count != 1:
                 break
             tail += 1
-        return -tail, -sum(n == 1 for n in counts), series.tags
+        return -tail, -sum(n == 1 for n in counts), series.key
 
     choice = min(candidates, key=rank)
-    reason = "Longest recent continuous regular CPython manylinux x86_64 series"
+    reason = "Linux x86-64 manylinux, GIL-enabled CPython; oldest available CPython per release"
     if not choice.preferred or not latest:
         reason = (
-            "Available-series fallback; preferred latest-release series unavailable"
+            "Available platform-family fallback; oldest available Python per release"
         )
     return choice, reason
 
@@ -220,28 +274,23 @@ def timeline(
     for wheel in wheels:
         if (
             wheel.version is not None
-            and wheel.tags == series.tags
+            and family_key(wheel.tags) == series.key
             and (yanked or not wheel.yanked)
             and (build is None or wheel.build == build)
         ):
             by_version[Version(wheel.version)].append(wheel)
     rows = []
     for version in release_versions(catalog, prereleases=prereleases, yanked=yanked):
-        selected = by_version[Version(version)]
-        wheel = selected[0] if len(selected) == 1 else None
+        available = by_version[Version(version)]
+        wheel = representative_wheel(available)
         previous = rows[-1] if rows else None
-        comparable = bool(
-            wheel
-            and previous
-            and previous["wheel"]
-            and wheel.build == previous["wheel"]["build"]
-        )
+        comparable = bool(wheel and previous and previous["wheel"])
         rows.append(
             dict(
                 version=version,
-                state="present" if wheel else "ambiguous" if selected else "missing",
+                state="present" if wheel else "missing",
                 wheel=wheel.to_dict() if wheel else None,
-                choices=[w.to_dict() for w in selected],
+                equivalent_files=len(available),
                 previous_version=previous["version"]
                 if comparable and previous
                 else None,
@@ -260,9 +309,7 @@ def compare_points(
     indices = {r["version"]: i for i, r in enumerate(rows)}
     a, b = indices[before], indices[after]
     if a >= b or not rows[a]["wheel"] or not rows[b]["wheel"]:
-        raise ValueError("Choose two ordered, unambiguous wheels")
-    if rows[a]["wheel"]["build"] != rows[b]["wheel"]["build"]:
-        raise ValueError("Build tags differ; select a common build tag")
+        raise ValueError("Choose two ordered, available wheels")
     return dict(
         before=before,
         after=after,

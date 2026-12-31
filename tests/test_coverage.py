@@ -1,0 +1,60 @@
+from wheel_tracker.coverage import platform_coverage
+from wheel_tracker.models import parse_index
+from wheel_tracker.series import all_series
+
+from .fixtures import file, index
+
+
+def test_coverage_merges_threading_variants_but_chart_series_do_not():
+    files = [
+        file(
+            "2.0", f"cp{version}-cp{version}-manylinux2014_x86_64.manylinux_2_17_x86_64"
+        )
+        for version in (312, 313, 314, 315)
+    ] + [
+        file("2.0", f"cp{version}-cp{version}t-manylinux_2_28_x86_64")
+        for version in (314, 315)
+    ]
+    files += [file("1.9", "cp39-cp39-win32"), file("1.10", "cp310-cp310-win32")]
+    wheels, _, _ = parse_index(index(files), "demo")
+    result = platform_coverage(wheels, "2.0")
+    assert result["current"] == [
+        dict(
+            platform="Linux x86-64 · manylinux",
+            version="2.0",
+            count=6,
+            interpreters=["cp312", "cp313", "cp314", "cp315", "cp314t", "cp315t"],
+        )
+    ]
+    assert result["historical"] == [
+        dict(
+            platform="Windows x86",
+            version="1.10",
+            count=1,
+            interpreters=["cp310"],
+        )
+    ]
+    # Grouping is a coverage presentation decision, not a change to size-series
+    # identity. Dual-platform tags also must not double file counts.
+    assert len(all_series(wheels)) == 3
+
+
+def test_current_platforms_follow_non_yanked_stable_release_evidence():
+    wheels, _, _ = parse_index(
+        index(
+            [
+                file("1.0", "cp39-cp39-win32"),
+                file("2.0", "cp312-cp312-win32", yanked="withdrawn"),
+                file("2.0", "cp314-cp314t-manylinux_2_28_aarch64"),
+                file("2.1rc1", "cp314-cp314-win_amd64"),
+            ]
+        ),
+        "demo",
+    )
+    result = platform_coverage(wheels, "2.0")
+    assert [r["platform"] for r in result["current"]] == ["Linux ARM64 · manylinux"]
+    assert result["current"][0]["interpreters"] == ["cp314t"]
+    assert [r["version"] for r in result["historical"]] == ["1.0"]
+    assert platform_coverage(wheels, None) == dict(
+        latest=None, current=[], historical=[]
+    )

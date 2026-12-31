@@ -16,19 +16,41 @@ facts. A mass-removal warning requires review before `sync --accept-removals`.
 No API client can identify every syntactically valid but incomplete response;
 structural validation and conservative removal thresholds protect common cases.
 
-A strict series is one exact set of expanded compatibility tags within a project.
-Build tags remain a separate dimension. Dual-platform tags do not double a file's
-bytes or count. The default favors regular CPython manylinux x86_64 series in the
-latest stable release, maximizing consecutive unambiguous trailing coverage.
-Ties use total unambiguous coverage and sorted tags. `default_tags` in a registry
-entry can override the exact expanded set. A fallback is explicitly labeled.
+A series groups OS and CPU family, keeping manylinux, musllinux and unspecified
+Linux libc separate. CPython's GIL-enabled and free-threaded builds are separate;
+PyPy and generic Python wheels also have their own runtime families. CPython
+versions, ABI versions and platform-policy floors do not define series identity.
+A universal2 artifact remains a single multi-architecture wheel, not two files.
+Unknown platform tags stay distinct rather than being guessed into a family.
 
-Series tables use PEP 440 release order. Missing releases break comparisons;
-multiple builds require a choice. We never splice successive Python versions
-into a line labeled as one wheel. Optional comparisons across intervening releases
-are explicitly qualified. Yanked files and prereleases are opt-in for series,
-but release totals always count all distinct listed wheels for that release.
-A build-tag replacement is unresolved accounting, not newly added platform support.
+Each release uses one actual representative wheel: the oldest available CPython
+version, compared numerically. Ties use a stable ordering of the exact expanded
+tag sets. Size and upload timestamp never influence this selection. If that
+representative has several build tags, the highest numeric build number wins,
+then its suffix. An absent tag precedes numbered builds. This normally selects
+a replacement build, without requiring the reader to resolve duplicate files.
+Yank filtering happens before choosing the representative. Exact
+filenames, tags and sizes remain in the catalog and are inspectable on the page.
+
+The default is Linux x86-64 manylinux with GIL-enabled CPython in the latest
+stable release; fallbacks prefer continuous representative coverage. A registry
+entry's `default_tags` can supply example tags to choose their platform family;
+it does not restrict that family to those Python versions or policy floors.
+Adding new Python versions or manylinux policy versions leaves series IDs stable.
+
+Series tables always use PEP 440 release order. Missing releases break comparisons,
+while changing the representative's Python version, platform-policy version or
+build tag does not.
+Optional comparisons across intervening releases are explicitly qualified.
+Yanked files and prereleases are opt-in for series, but release totals count all
+distinct listed wheels for each included release.
+
+Release-volume accounting matches individual inventory files within each family,
+retaining interpreter/ABI tags but ignoring platform-policy versions. An added
+Python wheel increases a release's total even though it doesn't create another
+platform series. It belongs to added files, not growth of an existing wheel.
+Build-tag replacements and multiple files with the same inventory key remain
+unresolved rather than being paired arbitrarily.
 
 Release totals decompose into matched wheel changes, additions, removals and an
 unresolved subtotal. These reconcile to the exact total difference. Unknown sizes
@@ -41,3 +63,19 @@ The tracker owns collection, selection, history and rendering. Wheel inspection
 belongs to the released Build Anatomy CLI. The optional `analysis` environment
 pins version 0.3.0; it does not import the sibling development checkout. The
 metadata-only milestone needs neither that environment nor wheel downloads.
+
+The chart permits any subset of platforms, including all or none. One selected
+platform supplies the detail cards, ranked changes and HTML values table. The
+inclusive version range applies to charts, summaries and changes; the full file
+inventory remains searchable independently. Axis bounds include every eligible
+wheel size on all platforms within that range, then round outward to readable
+ticks. They are independent of platform checkboxes. Constant and missing data
+have defined nonzero spans, and unknown sizes are never plotted as zero.
+
+Coverage uses platform identity without runtime or GIL mode. A `t` suffix in the
+Python tag column is derived from the wheel's free-threaded ABI tag, so those
+builds remain visible within the combined platform row. The overview is anchored
+to the latest stable release, independent of chart filters. A separate table
+lists platforms absent from that release using their most recent stable,
+non-yanked wheel set; counts and Python tags describe that last release, not all
+historical files combined. Prerelease-only platforms are not labeled current.

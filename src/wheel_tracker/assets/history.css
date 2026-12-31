@@ -601,3 +601,81 @@ pre {
   gap: 4px 24px;
   margin: 12px 0;
 }
+
+.platform-picker {
+  border: 0;
+  padding: 0;
+  margin: 16px 0;
+  min-width: 0;
+}
+.platform-picker legend {
+  font-size: 13px;
+  font-weight: 650;
+  margin-bottom: 8px;
+}
+.platform-actions {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.platform-picker label {
+  display: flex;
+  flex-direction: row;
+  align-items: start;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.platform-picker input {
+  min-height: 0;
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.platform-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 16px;
+  max-height: 168px;
+  overflow-y: auto;
+  padding: 5px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.platform-grid label {
+  padding: 4px;
+}
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0;
+}
+.chart-legend button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 400;
+  text-align: left;
+  min-height: 32px;
+  padding: 4px 8px;
+}
+.chart-legend button[aria-pressed="true"] {
+  border-width: 2px;
+  font-weight: 650;
+}
+.chart-legend svg {
+  width: 28px;
+  flex-shrink: 0;
+}
+@media (max-width: 760px) {
+  .platform-grid {
+    grid-template-columns: 1fr;
+  }
+  .selection .checks {
+    margin-top: 0;
+  }
+}

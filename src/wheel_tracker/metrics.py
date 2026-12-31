@@ -8,8 +8,8 @@ from typing import Any
 
 from packaging.version import Version
 
-from .models import Wheel
-from .series import delta
+from .models import Wheel, canonical_bytes, digest
+from .series import delta, family_key
 
 
 def total(wheels: list[Wheel]) -> int | None:
@@ -42,12 +42,23 @@ def release_summary(wheels: list[Wheel], version: str) -> dict[str, Any]:
     )
 
 
+def file_match_key(wheel: Wheel) -> str:
+    """Inventory matching retains Python builds within the broader size series.
+
+    Adding another Python wheel increases release volume even though it doesn't
+    add a platform series. Ignore platform-policy versions when matching files,
+    but do not attribute an additional Python build to growth of existing files.
+    """
+    runtimes = sorted({tuple(tag.split("-", 2)[:2]) for tag in wheel.tags})
+    return digest(canonical_bytes([family_key(wheel.tags), runtimes]))[:20]
+
+
 def release_delta(before: list[Wheel], after: list[Wheel]) -> dict[str, Any]:
     groups = []
     for wheels in (before, after):
-        side: dict[tuple[str, ...], list[Wheel]] = defaultdict(list)
+        side: dict[str, list[Wheel]] = defaultdict(list)
         for wheel in wheels:
-            side[wheel.tags].append(wheel)
+            side[file_match_key(wheel)].append(wheel)
         groups.append(side)
     old, new = groups
     contributions: dict[str, list[int | None]] = {
