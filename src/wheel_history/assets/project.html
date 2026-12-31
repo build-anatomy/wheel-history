@@ -14,7 +14,21 @@
 </div>
 <fieldset class="platform-picker js-only" hidden><legend>Platforms to plot</legend>
 <div class="platform-actions"><label><input id="all-platforms" type="checkbox"> All platforms</label><span id="platform-count" class="fine" role="status"></span></div>
-<div class="platform-grid">{% for s in series %}<label><input class="platform-choice" type="checkbox" value="{{ s.id }}" {% if default and s.id==default.id %}checked{% endif %}><span>{{ s.label }}</span></label>{% endfor %}</div>
+{% for key, title in [('current', 'Current platforms'), ('historical', 'Historical and other platforms')] %}
+{% if platform_choices[key] or key == 'current' %}
+<section class="platform-section" aria-labelledby="platforms-{{ key }}">
+<h3 id="platforms-{{ key }}">{{ title }}</h3>
+<p class="fine">{% if key == 'current' %}Non-yanked wheels in the latest stable release, {{ latest_project or 'unavailable' }}.{% else %}Not available in {{ latest_project or 'a stable release' }}. Includes earlier releases, prerelease-only platforms and withdrawn wheels.{% endif %}</p>
+<div class="platform-grid">
+{% for group in platform_choices[key] %}
+<fieldset class="platform-os"><legend>{{ group.name }}</legend>
+{% for s in group.series %}<label><input class="platform-choice" type="checkbox" value="{{ s.id }}" {% if default and s.id==default.id %}checked{% endif %}><span>{{ s.label.removeprefix(group.name ~ ' ') }}</span></label>{% endfor %}
+</fieldset>
+{% else %}<p class="fine">No platforms available.</p>{% endfor %}
+</div>
+</section>
+{% endif %}
+{% endfor %}
 </fieldset>
 <div class="controls js-only" hidden><label class="wide">Details for<select id="series">{% for s in series %}<option value="{{ s.id }}" {% if default and s.id==default.id %}selected{% endif %}>{{ s.label }}</option>{% endfor %}</select></label><div class="checks"><label><input id="prereleases" type="checkbox"> Include prereleases</label><label><input id="yanked" type="checkbox"> Include yanked files</label></div></div>
 <p id="series-caption">{{ default.label if default else 'No series available' }}</p>

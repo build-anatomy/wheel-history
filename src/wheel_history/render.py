@@ -18,12 +18,11 @@ from urllib.parse import urlsplit
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from packaging.version import Version
 
-from .coverage import platform_coverage
+from .coverage import platform_choices, platform_coverage
 from .metrics import file_match_key, release_delta, release_summary
 from .models import canonical_bytes
 from .registry import Project
 from .series import (
-    all_series,
     default_series,
     family_key,
     files_from,
@@ -129,23 +128,11 @@ def project_model(project: Project, store: Store) -> dict[str, Any]:
     if catalog is None:
         return dict(project=project, unavailable=True, status=store.manifest())
     wheels = files_from(catalog)
-    # Put the default and commonly used CPU families within the visible part
-    # of the checkbox list; less common and historical platforms remain available.
-    series = sorted(
-        all_series(wheels),
-        key=lambda s: (
-            not s.preferred,
-            "CPython (GIL enabled)" not in s.fields["runtime"],
-            min(
-                (
-                    {"x86_64": 0, "aarch64": 1, "universal2": 2}.get(a, 3)
-                    for a in s.fields["arch"]
-                ),
-                default=3,
-            ),
-            s.label,
-        ),
-    )
+    stable_versions = release_versions(catalog)
+    choices = platform_choices(wheels, stable_versions[-1] if stable_versions else None)
+    series = [
+        s for groups in choices.values() for group in groups for s in group["series"]
+    ]
     selected, reason = default_series(catalog, project)
     versions = release_versions(catalog, prereleases=True, yanked=True)
     canonical_versions = {Version(v): v for v in versions}
@@ -245,6 +232,7 @@ def project_model(project: Project, store: Store) -> dict[str, Any]:
         latest_project=stable[-1]["version"] if stable else None,
         active_release=active_release,
         series=series,
+        platform_choices=choices,
         recent_growth=sorted(
             (
                 r

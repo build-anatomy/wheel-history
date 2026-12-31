@@ -58,3 +58,40 @@ def test_current_platforms_follow_non_yanked_stable_release_evidence():
     assert platform_coverage(wheels, None) == dict(
         latest=None, current=[], historical=[]
     )
+
+
+def test_plot_choices_sort_os_and_cpu_with_current_series_first():
+    from wheel_history.coverage import platform_choices
+
+    wheels, _, _ = parse_index(
+        index(
+            [
+                file("2.0", "cp314-cp314-win_amd64"),
+                file("2.0", "cp314-cp314-manylinux_2_28_x86_64"),
+                file("2.0", "cp314-cp314t-manylinux_2_28_aarch64"),
+                file("2.0", "cp314-cp314-macosx_14_0_arm64"),
+                file("2.0", "cp314-cp314-manylinux_2_28_aarch64"),
+                file("1.9", "cp313-cp313-manylinux_2_28_ppc64le"),
+                # Threading variants have independent availability, even on
+                # an OS/CPU that is still supported by regular CPython wheels.
+                file("1.9", "cp314-cp314t-win_amd64"),
+                file("2.0", "cp314-cp314t-win_amd64", yanked="withdrawn"),
+                file("2.1rc1", "cp314-cp314-macosx_14_0_x86_64"),
+            ],
+            ["1.9", "2.0", "2.1rc1"],
+        ),
+        "demo",
+    )
+    choices = platform_choices(wheels, "2.0")
+    assert [g["name"] for g in choices["current"]] == ["Linux", "macOS", "Windows"]
+    assert [s.label for s in choices["current"][0]["series"]] == [
+        "Linux ARM64 · manylinux · CPython (GIL enabled)",
+        "Linux ARM64 · manylinux · CPython (free-threaded)",
+        "Linux x86-64 · manylinux · CPython (GIL enabled)",
+    ]
+    assert [s.label for g in choices["historical"] for s in g["series"]] == [
+        "Linux ppc64le · manylinux · CPython (GIL enabled)",
+        "macOS x86-64 · CPython (GIL enabled)",
+        "Windows x86-64 · CPython (free-threaded)",
+    ]
+    assert platform_choices(wheels, None)["current"] == []

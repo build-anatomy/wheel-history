@@ -9,7 +9,7 @@ from typing import Any
 from packaging.version import Version
 
 from .models import Wheel
-from .series import family_key, runtime_family
+from .series import all_series, family_key, runtime_family
 
 
 def python_tags(wheels: list[Wheel]) -> list[str]:
@@ -86,3 +86,51 @@ def platform_coverage(wheels: list[Wheel], latest: str | None) -> dict[str, Any]
     for section in ("current", "historical"):
         result[section].sort(key=lambda row: row["platform"])
     return result
+
+
+def platform_choices(wheels: list[Wheel], latest: str | None) -> dict[str, list]:
+    """Group plot series by current availability, then OS and CPU family.
+
+    Unlike the coverage table, these choices retain separate runtime series.
+    Membership follows the latest stable release, not the chart's time window.
+    Keep prerelease-only and yanked-only series selectable in the second list.
+    """
+    current = {
+        family_key(w.tags)
+        for w in wheels
+        if latest is not None
+        and w.version is not None
+        and Version(w.version) == Version(latest)
+        and not w.yanked
+        and not w.parse_error
+    }
+    groups: dict[str, dict[str, list]] = {
+        "current": defaultdict(list),
+        "historical": defaultdict(list),
+    }
+    for series in all_series(wheels):
+        section = "current" if series.key in current else "historical"
+        os = " / ".join(series.fields["os"])
+        groups[section][os].append(series)
+    os_order = {"Linux": 0, "macOS": 1, "Windows": 2, "Any OS": 3}
+    runtime_order = {"CPython (GIL enabled)": 0, "CPython (free-threaded)": 1}
+    return {
+        section: [
+            dict(
+                name=os,
+                series=sorted(
+                    choices,
+                    key=lambda s: (
+                        s.fields["arch"],
+                        s.fields["libc"],
+                        [runtime_order.get(r, 2) for r in s.fields["runtime"]],
+                        s.label,
+                    ),
+                ),
+            )
+            for os, choices in sorted(
+                by_os.items(), key=lambda item: (os_order.get(item[0], 4), item[0])
+            )
+        ]
+        for section, by_os in groups.items()
+    }
