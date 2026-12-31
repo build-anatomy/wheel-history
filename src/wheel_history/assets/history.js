@@ -46,6 +46,7 @@
   const releasesByVersion = new Map(data.releases.map((r) => [r.version, r]));
   const releaseRank = new Map(data.releases.map((r, i) => [r.version, i]));
   const checkboxes = [...document.querySelectorAll(".platform-choice")];
+  const currentCheckboxes = checkboxes.filter((b) => b.dataset.current === "true");
   const palette = [
     "#2459ce",
     "#126f63",
@@ -78,13 +79,17 @@
         $(id).value = params.get(id);
     } else $(id).checked = params.get(id) === "1";
   }
-  // Accept older links, but write only the current controls back into the URL.
-  const requested = params.has("platforms")
+  // Map older links to the merged CPython series; a fresh page uses all three
+  // producer-selected OS defaults. Explicit empty selections remain empty.
+  const seriesId = (id) => data.series_aliases[id] || id;
+  const requested = (params.has("platforms")
     ? params.get("platforms").split(",")
-    : [params.get("series") || data.default, params.get("compare")];
-  if (params.has("platforms") || requested.some((id) => seriesById.has(id)))
+    : params.has("series") || params.has("compare")
+      ? [params.get("series"), params.get("compare")]
+      : data.default_platforms).map(seriesId);
+  if (params.get("platforms") === "" || requested.some((id) => seriesById.has(id)))
     for (const box of checkboxes) box.checked = requested.includes(box.value);
-  let desiredFocus = params.get("series") || data.default;
+  let desiredFocus = seriesId(params.get("series")) || data.default;
   let desiredStart = params.get("start"),
     desiredEnd = params.get("end");
 
@@ -488,10 +493,12 @@
       .join("");
     if (ids.includes(previous)) $("series").value = previous;
     $("series").disabled = !ids.length;
+    const currentCount = currentCheckboxes.filter((b) => b.checked).length;
     $("all-platforms").checked =
-      checkboxes.length > 0 && ids.length === checkboxes.length;
+      currentCheckboxes.length > 0 && currentCount === currentCheckboxes.length;
     $("all-platforms").indeterminate =
-      ids.length > 0 && ids.length < checkboxes.length;
+      currentCount > 0 && currentCount < currentCheckboxes.length;
+    $("all-platforms").disabled = currentCheckboxes.length === 0;
     $("platform-count").textContent =
       `${ids.length} of ${checkboxes.length} selected`;
     familyRows = new Map(ids.map((id) => [id, rowsFor(id)]));
@@ -532,7 +539,7 @@
   });
   for (const box of checkboxes) box.addEventListener("change", () => update());
   $("all-platforms").addEventListener("change", () => {
-    for (const box of checkboxes) box.checked = $("all-platforms").checked;
+    for (const box of currentCheckboxes) box.checked = $("all-platforms").checked;
     update();
   });
   for (const id of ["series", "window", "prereleases", "yanked"])

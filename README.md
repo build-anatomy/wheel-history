@@ -26,13 +26,17 @@ This repository is separate from Build Anatomy. Later content inspection will
 use the released `build-anatomy==0.3.0` CLI, never a sibling development checkout.
 
 
-Select an OS and CPU family, with manylinux and musllinux separate and
-GIL-enabled and free-threaded CPython separate. Each release uses one actual
-wheel for the oldest available CPython version. Python versions and platform
+Select an OS and CPU family, with manylinux and musllinux separate.
+Regular and free-threaded CPython builds share a series. Each release uses one
+actual wheel for the oldest available CPython version, preferring the regular build
+when both threading modes exist for that version. Python versions and platform
 policy versions do not split the series. The selected filename remains visible.
 Replacement builds use the highest build tag automatically. Plot any number of
-platforms with the checkboxes, or select all. “Details for” chooses the series
-used by the summary cards, ranked changes and data table; selecting a legend
+platforms with the checkboxes. “All current platforms” selects those available
+in the latest stable release; historical choices remain individually selectable.
+The initial plot shows Linux x86-64 (manylinux preferred), Windows x86-64 and
+macOS ARM64 where available. “Details for” chooses the series used by the summary
+cards, ranked changes and data table; selecting a legend
 entry does the same.
 
 Releases always follow PEP 440 version order. Choose the last 12, 24 or 50

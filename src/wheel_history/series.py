@@ -43,13 +43,15 @@ def platform_family(platform: str) -> tuple[str, str, str]:
     return "Other", platform, ""
 
 
-def runtime_family(interpreter: str, abi: str) -> str:
+def is_free_threaded(interpreter: str, abi: str) -> bool:
+    return bool(
+        re.fullmatch(r"cp\d+", interpreter) and re.fullmatch(r"cp\d+t.*|abi3t", abi)
+    )
+
+
+def runtime_family(interpreter: str) -> str:
     if re.fullmatch(r"cp\d+", interpreter):
-        return (
-            "CPython (free-threaded)"
-            if re.fullmatch(r"cp\d+t.*|abi3t", abi)
-            else "CPython (GIL enabled)"
-        )
+        return "CPython"
     if re.fullmatch(r"pp\d+", interpreter):
         return "PyPy"
     if re.fullmatch(r"py\d+", interpreter):
@@ -61,7 +63,7 @@ def family_key(tags: tuple[str, ...]) -> tuple[tuple[str, str, str, str], ...]:
     return tuple(
         sorted(
             {
-                (*platform_family(platform), runtime_family(interpreter, abi))
+                (*platform_family(platform), runtime_family(interpreter))
                 for interpreter, abi, platform in (tag.split("-", 2) for tag in tags)
             }
         )
@@ -80,7 +82,7 @@ class Series:
 
     @property
     def id(self) -> str:
-        return digest(canonical_bytes(["platform-family-v1", self.key]))[:20]
+        return digest(canonical_bytes(["platform-family-v2", self.key]))[:20]
 
     @property
     def fields(self) -> dict[str, list[str]]:
@@ -113,7 +115,53 @@ class Series:
 
     @property
     def preferred(self) -> bool:
-        return self.key == (("Linux", "x86_64", "manylinux", "CPython (GIL enabled)"),)
+        return self.key == (("Linux", "x86_64", "manylinux", "CPython"),)
+
+
+def legacy_series_aliases(wheels: list[Wheel]) -> dict[str, str]:
+    """Keep saved links working after merging the two CPython threading modes."""
+    aliases = {}
+    for wheel in wheels:
+        if wheel.parse_error or not wheel.tags:
+            continue
+        key = set()
+        for tag in wheel.tags:
+            interpreter, abi, platform = tag.split("-", 2)
+            runtime = runtime_family(interpreter)
+            if runtime == "CPython":
+                runtime = (
+                    "CPython (free-threaded)"
+                    if is_free_threaded(interpreter, abi)
+                    else "CPython (GIL enabled)"
+                )
+            key.add((*platform_family(platform), runtime))
+        old_id = digest(canonical_bytes(["platform-family-v1", sorted(key)]))[:20]
+        aliases[old_id] = Series(wheel.tags).id
+    return aliases
+
+
+def default_plot_series(current: list[Series], fallback: Series | None) -> list[Series]:
+    """Start with one current CPython series on each of the three common OSes."""
+    selected = []
+    for os, arch in (("Linux", "x86_64"), ("Windows", "x86_64"), ("macOS", "aarch64")):
+        candidates = [
+            s
+            for s in current
+            if len(s.key) == 1
+            and s.key[0][:2] == (os, arch)
+            and s.key[0][3] == "CPython"
+        ]
+        if candidates:
+            selected.append(
+                min(
+                    candidates,
+                    key=lambda s: (
+                        {"manylinux": 0, "musllinux": 1}.get(s.key[0][2], 2),
+                        s.key,
+                    ),
+                )
+            )
+    return selected or ([fallback] if fallback else [])
 
 
 def representative_rank(wheel: Wheel) -> tuple:
@@ -129,7 +177,9 @@ def representative_rank(wheel: Wheel) -> tuple:
         match = re.fullmatch(r"(?:cp|pp|py)(\d)(\d*)", interpreter)
         if match:
             versions.append((int(match[1]), int(match[2] or 0)))
-    return min(versions, default=(999, 999)), wheel.tags
+    # Keep the oldest Python policy; prefer its regular build on a version tie.
+    free_threaded = all(is_free_threaded(*tag.split("-", 2)[:2]) for tag in wheel.tags)
+    return min(versions, default=(999, 999)), free_threaded, wheel.tags
 
 
 def build_priority(wheel: Wheel) -> tuple[int, str, str]:
@@ -242,7 +292,7 @@ def default_series(
         return -tail, -sum(n == 1 for n in counts), series.key
 
     choice = min(candidates, key=rank)
-    reason = "Linux x86-64 manylinux, GIL-enabled CPython; oldest available CPython per release"
+    reason = "Linux x86-64 manylinux, CPython; oldest available CPython per release"
     if not choice.preferred or not latest:
         reason = (
             "Available platform-family fallback; oldest available Python per release"

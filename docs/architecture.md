@@ -17,25 +17,28 @@ No API client can identify every syntactically valid but incomplete response;
 structural validation and conservative removal thresholds protect common cases.
 
 A series groups OS and CPU family, keeping manylinux, musllinux and unspecified
-Linux libc separate. CPython's GIL-enabled and free-threaded builds are separate;
+Linux libc separate. CPython's regular and free-threaded builds share a series;
 PyPy and generic Python wheels also have their own runtime families. CPython
 versions, ABI versions and platform-policy floors do not define series identity.
 A universal2 artifact remains a single multi-architecture wheel, not two files.
 Unknown platform tags stay distinct rather than being guessed into a family.
 
 Each release uses one actual representative wheel: the oldest available CPython
-version, compared numerically. Ties use a stable ordering of the exact expanded
-tag sets. Size and upload timestamp never influence this selection. If that
-representative has several build tags, the highest numeric build number wins,
+version, compared numerically. For a version tie, regular builds precede
+free-threaded builds, followed by a stable ordering of the exact expanded tags.
+Size and upload timestamp never influence this selection. If that representative has several build tags, the highest numeric build number wins,
 then its suffix. An absent tag precedes numbered builds. This normally selects
 a replacement build, without requiring the reader to resolve duplicate files.
 Yank filtering happens before choosing the representative. Exact
 filenames, tags and sizes remain in the catalog and are inspectable on the page.
 
-The default is Linux x86-64 manylinux with GIL-enabled CPython in the latest
-stable release; fallbacks prefer continuous representative coverage. A registry
+The default plot selects current CPython series for Linux x86-64 (manylinux
+preferred), Windows x86-64 and macOS ARM64. Missing platforms are omitted; if
+none is available, a fallback prefers continuous representative coverage.
+Linux x86-64 manylinux supplies the detail cards when available. A registry
 entry's `default_tags` can supply example tags to choose their platform family;
-it does not restrict that family to those Python versions or policy floors.
+it replaces the plotted default for that OS without restricting the family
+to those Python versions or policy floors.
 Adding new Python versions or manylinux policy versions leaves series IDs stable.
 
 Series tables always use PEP 440 release order. Missing releases break comparisons,
@@ -64,7 +67,9 @@ belongs to the released Build Anatomy CLI. The optional `analysis` environment
 pins version 0.3.0; it does not import the sibling development checkout. The
 metadata-only milestone needs neither that environment nor wheel downloads.
 
-The chart permits any subset of platforms, including all or none. One selected
+The chart permits any subset of platforms, including all or none. The
+“All current platforms” toggle affects only platforms in the latest stable
+release; historical selections remain independent. One selected
 platform supplies the detail cards, ranked changes and HTML values table. The
 inclusive version range applies to charts, summaries and changes; the full file
 inventory remains searchable independently. Axis bounds include every eligible

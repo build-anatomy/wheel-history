@@ -9,7 +9,7 @@ from typing import Any
 from packaging.version import Version
 
 from .models import Wheel
-from .series import all_series, family_key, runtime_family
+from .series import all_series, family_key, is_free_threaded
 
 
 def python_tags(wheels: list[Wheel]) -> list[str]:
@@ -18,7 +18,7 @@ def python_tags(wheels: list[Wheel]) -> list[str]:
     for wheel in wheels:
         for tag in wheel.tags:
             interpreter, abi, _ = tag.split("-", 2)
-            if runtime_family(interpreter, abi) == "CPython (free-threaded)":
+            if is_free_threaded(interpreter, abi):
                 interpreter += "t"
             tags.add(interpreter)
 
@@ -53,7 +53,7 @@ def platform_label(key: tuple[tuple[str, str, str], ...]) -> str:
 def platform_coverage(wheels: list[Wheel], latest: str | None) -> dict[str, Any]:
     """Separate latest-release platforms from platforms with only older wheels.
 
-    Coverage merges runtime/threading variants; chart series deliberately do not.
+    Coverage merges runtime variants; chart series keep CPython and PyPy separate.
     Count each artifact once even when it advertises several compatibility tags.
     Use stable, non-yanked wheels so prerelease-only and withdrawn artifacts do
     not suggest a platform is supported by the latest stable release.
@@ -113,7 +113,7 @@ def platform_choices(wheels: list[Wheel], latest: str | None) -> dict[str, list]
         os = " / ".join(series.fields["os"])
         groups[section][os].append(series)
     os_order = {"Linux": 0, "macOS": 1, "Windows": 2, "Any OS": 3}
-    runtime_order = {"CPython (GIL enabled)": 0, "CPython (free-threaded)": 1}
+    runtime_order = {"CPython": 0, "PyPy": 1}
     return {
         section: [
             dict(

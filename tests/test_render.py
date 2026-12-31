@@ -15,7 +15,7 @@ from wheel_history.storage import Store
 from .fixtures import file, index
 
 
-def fixture_site(root, prefix="/preview/"):
+def fixture_site(root, prefix="/preview/", extra_files=()):
     files = [
         file(
             f"1.{i}",
@@ -31,6 +31,7 @@ def fixture_site(root, prefix="/preview/"):
         file("1.0", tags="cp312-cp312-manylinux_2_28_x86_64", size=99_000_000),
         file("1.13", tags="cp313-cp313-manylinux_2_35_x86_64", size=1_000_000),
     ]
+    files.extend(extra_files)
     files[11]["size"] = 8_000_000
     files[13] = file("1.13", tags="cp312-cp312-manylinux_2_28_x86_64", size=12_600_000)
     invalid = file()

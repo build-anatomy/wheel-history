@@ -23,9 +23,11 @@ from .metrics import file_match_key, release_delta, release_summary
 from .models import canonical_bytes
 from .registry import Project
 from .series import (
+    default_plot_series,
     default_series,
     family_key,
     files_from,
+    legacy_series_aliases,
     release_versions,
     selection_order,
     timeline,
@@ -134,6 +136,15 @@ def project_model(project: Project, store: Store) -> dict[str, Any]:
         s for groups in choices.values() for group in groups for s in group["series"]
     ]
     selected, reason = default_series(catalog, project)
+    current = [s for group in choices["current"] for s in group["series"]]
+    plotted_defaults = default_plot_series(current, selected)
+    if project.default_tags and selected:
+        plotted_defaults = [selected] + [
+            s for s in plotted_defaults if s.fields["os"] != selected.fields["os"]
+        ]
+    if selected not in plotted_defaults:
+        selected = next(iter(plotted_defaults), None)
+    default_ids = [s.id for s in plotted_defaults]
     versions = release_versions(catalog, prereleases=True, yanked=True)
     canonical_versions = {Version(v): v for v in versions}
     by_version: dict[str, list] = defaultdict(list)
@@ -184,6 +195,8 @@ def project_model(project: Project, store: Store) -> dict[str, Any]:
     payload = dict(
         name=project.name,
         default=selected.id if selected else None,
+        default_platforms=default_ids,
+        series_aliases=legacy_series_aliases(wheels),
         releases=releases,
         files=projected,
         series=[dict(id=s.id, label=s.label, fields=s.fields) for s in series],
@@ -233,6 +246,7 @@ def project_model(project: Project, store: Store) -> dict[str, Any]:
         active_release=active_release,
         series=series,
         platform_choices=choices,
+        default_platforms=default_ids,
         recent_growth=sorted(
             (
                 r

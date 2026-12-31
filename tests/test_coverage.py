@@ -5,7 +5,7 @@ from wheel_history.series import all_series
 from .fixtures import file, index
 
 
-def test_coverage_merges_threading_variants_but_chart_series_do_not():
+def test_coverage_and_chart_series_merge_threading_variants():
     files = [
         file(
             "2.0", f"cp{version}-cp{version}-manylinux2014_x86_64.manylinux_2_17_x86_64"
@@ -34,9 +34,8 @@ def test_coverage_merges_threading_variants_but_chart_series_do_not():
             interpreters=["cp310"],
         )
     ]
-    # Grouping is a coverage presentation decision, not a change to size-series
-    # identity. Dual-platform tags also must not double file counts.
-    assert len(all_series(wheels)) == 3
+    # Both views merge threading variants without losing file counts or tags.
+    assert len(all_series(wheels)) == 2
 
 
 def test_current_platforms_follow_non_yanked_stable_release_evidence():
@@ -72,8 +71,8 @@ def test_plot_choices_sort_os_and_cpu_with_current_series_first():
                 file("2.0", "cp314-cp314-macosx_14_0_arm64"),
                 file("2.0", "cp314-cp314-manylinux_2_28_aarch64"),
                 file("1.9", "cp313-cp313-manylinux_2_28_ppc64le"),
-                # Threading variants have independent availability, even on
-                # an OS/CPU that is still supported by regular CPython wheels.
+                # A withdrawn free-threaded build does not hide a platform
+                # that still has regular CPython wheels in the latest release.
                 file("1.9", "cp314-cp314t-win_amd64"),
                 file("2.0", "cp314-cp314t-win_amd64", yanked="withdrawn"),
                 file("2.1rc1", "cp314-cp314-macosx_14_0_x86_64"),
@@ -85,13 +84,12 @@ def test_plot_choices_sort_os_and_cpu_with_current_series_first():
     choices = platform_choices(wheels, "2.0")
     assert [g["name"] for g in choices["current"]] == ["Linux", "macOS", "Windows"]
     assert [s.label for s in choices["current"][0]["series"]] == [
-        "Linux ARM64 · manylinux · CPython (GIL enabled)",
-        "Linux ARM64 · manylinux · CPython (free-threaded)",
-        "Linux x86-64 · manylinux · CPython (GIL enabled)",
+        "Linux ARM64 · manylinux · CPython",
+        "Linux x86-64 · manylinux · CPython",
     ]
     assert [s.label for g in choices["historical"] for s in g["series"]] == [
-        "Linux ppc64le · manylinux · CPython (GIL enabled)",
-        "macOS x86-64 · CPython (GIL enabled)",
-        "Windows x86-64 · CPython (free-threaded)",
+        "Linux ppc64le · manylinux · CPython",
+        "macOS x86-64 · CPython",
     ]
+    assert len(choices["current"][-1]["series"]) == 1
     assert platform_choices(wheels, None)["current"] == []

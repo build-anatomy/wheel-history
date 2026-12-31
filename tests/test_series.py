@@ -7,8 +7,10 @@ from wheel_history.series import (
     Series,
     all_series,
     compare_points,
+    default_plot_series,
     default_series,
     files_from,
+    legacy_series_aliases,
     release_versions,
     timeline,
 )
@@ -106,7 +108,7 @@ def test_platform_families_ignore_python_and_policy_versions():
     ]
     c = catalog([file("1.0", t) for t in tags], ["1.0"])
     series = all_series(files_from(c))
-    assert len(series) == len({s.id for s in series}) == 7
+    assert len(series) == len({s.id for s in series}) == 6
     regular = next(s for s in series if s.preferred)
     assert {t.split("-")[0] for t in regular.tags} == {
         "cp311",
@@ -120,7 +122,7 @@ def test_platform_families_ignore_python_and_policy_versions():
     assert next(s for s in series if "musllinux" in s.label).fields["libc"] == [
         "musllinux"
     ]
-    assert not next(s for s in series if "free-threaded" in s.label).preferred
+    assert "cp313-cp313t-manylinux_2_28_x86_64" in regular.tags
     assert len(files_from(c)) == 10  # grouping never merges the file inventory
 
 
@@ -128,7 +130,7 @@ def test_platform_families_ignore_python_and_policy_versions():
     "a,b",
     [
         ("cp39-cp39-manylinux2014_x86_64", "cp314-cp314-manylinux_2_28_x86_64"),
-        ("cp313-cp313t-manylinux_2_28_x86_64", "cp314-cp314t-manylinux_2_35_x86_64"),
+        ("cp313-cp313-manylinux_2_28_x86_64", "cp314-cp314t-manylinux_2_35_x86_64"),
         ("cp39-cp39-macosx_10_9_x86_64", "cp314-cp314-macosx_14_0_x86_64"),
         ("cp39-cp39-musllinux_1_1_aarch64", "cp314-cp314-musllinux_1_2_aarch64"),
         ("cp39-cp39-win_arm64", "cp314-cp314-win_arm64"),
@@ -140,7 +142,7 @@ def test_family_identity_is_stable_when_compatibility_tags_change(a, b):
     assert Series(tuple(sorted((a, b)))) == old
 
 
-def test_platform_runtime_and_threading_boundaries():
+def test_platform_and_runtime_boundaries():
     tags = [
         "cp313-cp313-manylinux_2_28_x86_64",
         "cp313-cp313-manylinux_2_28_aarch64",
@@ -153,7 +155,7 @@ def test_platform_runtime_and_threading_boundaries():
         "cp313-cp313-unknown_a",
         "cp313-cp313-unknown_b",
     ]
-    assert len({Series((t,)) for t in tags}) == len(tags)
+    assert len({Series((t,)) for t in tags}) == len(tags) - 1
 
 
 def test_oldest_representative_continues_across_python_and_policy_changes():
@@ -236,3 +238,45 @@ def test_release_upload_date_orders_optional_fractional_seconds():
     assert (
         release_summary(wheels, "1.0")["first_wheel_upload"] == "2026-01-01T00:00:00Z"
     )
+
+
+def test_merged_threading_series_choose_oldest_python_then_regular_build():
+    c = catalog(
+        [
+            file("1.0", "cp313-cp313-manylinux_2_28_x86_64", size=100),
+            file("1.0", "cp313-cp313t-manylinux_2_28_x86_64", size=900),
+            file("1.1", "cp314-cp314-manylinux_2_28_x86_64", size=120),
+            file("1.1", "cp313-cp313t-manylinux_2_28_x86_64", size=110),
+        ],
+        ["1.0", "1.1"],
+    )
+    wheels = files_from(c)
+    series = all_series(wheels)
+    assert len(series) == 1
+    assert [r["wheel"]["size"] for r in timeline(c, series[0])] == [100, 110]
+    aliases = legacy_series_aliases(wheels)
+    assert len(aliases) == 2  # Old regular and free-threaded bookmarks converge.
+    assert set(aliases.values()) == {series[0].id}
+    assert release_summary(wheels, "1.0")["bytes"] == 1000
+
+
+def test_default_plots_choose_one_current_platform_per_os():
+    current = [
+        Series((tag,))
+        for tag in [
+            "cp314-cp314-manylinux_2_28_x86_64",
+            "cp314-cp314-musllinux_1_2_x86_64",
+            "cp314-cp314-manylinux_2_28_aarch64",
+            "cp314-cp314-win_amd64",
+            "cp314-cp314-macosx_14_0_arm64",
+            "cp314-cp314-macosx_14_0_x86_64",
+        ]
+    ]
+    assert default_plot_series(current, current[0]) == [
+        current[0],
+        current[3],
+        current[4],
+    ]
+    assert default_plot_series([current[1]], current[1]) == [current[1]]
+    assert default_plot_series([], current[2]) == [current[2]]
+    assert default_plot_series([], None) == []

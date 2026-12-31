@@ -9,6 +9,7 @@ import pytest
 
 from tools.accessibility_assets import checked_asset
 
+from .fixtures import file
 from .test_render import fixture_site
 
 
@@ -25,8 +26,8 @@ def browser():
 
 
 @pytest.fixture
-def site(tmp_path):
-    _, output, _ = fixture_site(tmp_path)
+def site(tmp_path, request):
+    _, output, _ = fixture_site(tmp_path, extra_files=getattr(request, "param", ()))
 
     class Quiet(SimpleHTTPRequestHandler):
         def log_message(self, *args):
@@ -141,8 +142,7 @@ def test_history_controls_and_accessibility(browser, site, width):
         expect(page.locator("#file-count")).to_have_text("No matching files")
         page.locator("#file-search").fill("win_arm64")
         expect(page.locator("#file-count")).to_contain_text("1 matching files")
-        free_threaded = "Windows ARM64 · CPython (free-threaded)"
-        page.locator("#series").select_option(label=free_threaded)
+        page.locator("#series").select_option(label="Windows ARM64 · CPython")
         expect(page.locator("#selected-file")).to_contain_text("cp313-cp313t-win_arm64")
         page.locator("#all-platforms").uncheck()
         expect(page.locator("#history-chart circle")).to_have_count(0)
@@ -166,3 +166,63 @@ def test_no_javascript_has_meaningful_summary_and_table(browser, site):
         assert page.locator("#history-table").is_visible()
     finally:
         context.close()
+
+
+@pytest.mark.parametrize(
+    "site",
+    [
+        [
+            file("1.13", "cp314-cp314-win_amd64"),
+            file("1.13", "cp314-cp314-macosx_14_0_arm64"),
+            file("1.13", "cp314-cp314-win_arm64"),
+            file("1.0", "cp39-cp39-win32"),
+        ]
+    ],
+    indirect=True,
+)
+def test_default_platforms_and_current_only_toggle(browser, site):
+    from playwright.sync_api import expect
+
+    page = browser.new_page()
+    try:
+        page.goto(site + "/project/demo/pypi-wheels/")
+        expected = [
+            "Linux x86-64 · manylinux · CPython",
+            "macOS ARM64 · CPython",
+            "Windows x86-64 · CPython",
+        ]
+        assert page.locator("#chart-legend button").all_text_contents() == expected
+        # Regular and free-threaded Windows ARM64 wheels have one checkbox.
+        current = page.locator('.platform-choice[data-current="true"]')
+        historical = page.locator('.platform-choice[data-current="false"]')
+        expect(current).to_have_count(4)
+        expect(historical).to_have_count(1)
+        page.locator("#all-platforms").check()
+        expect(historical).not_to_be_checked()
+        expect(page.locator("#chart-legend button")).to_have_count(4)
+        page.reload()
+        expect(page.locator("#all-platforms")).to_be_checked()
+        # The current-platform toggle does not undo explicit historical choices.
+        historical.check()
+        page.locator("#all-platforms").uncheck()
+        expect(historical).to_be_checked()
+        expect(page.locator("#chart-legend button")).to_have_count(1)
+        page.locator("#all-platforms").check()
+        expect(page.locator("#chart-legend button")).to_have_count(5)
+        # Bookmarks for the old split series resolve to the merged series.
+        old_ids = page.evaluate("""() => {
+            const d = JSON.parse(document.getElementById('history-data').textContent);
+            const id = d.series.find(s => s.label === 'Windows ARM64 · CPython').id;
+            return Object.keys(d.series_aliases).filter(k => d.series_aliases[k] === id);
+        }""")
+        assert len(old_ids) == 2
+        page.goto(site + "/project/demo/pypi-wheels/?platforms=" + ",".join(old_ids))
+        expect(page.locator("#chart-legend button")).to_have_count(1)
+        expect(page.locator("#selected-file")).to_contain_text("cp313-cp313t-win_arm64")
+        page.locator("#all-platforms").check()
+        page.locator("#all-platforms").uncheck()
+        page.reload()
+        expect(page.locator("#chart-legend button")).to_have_count(0)
+        scan(page)
+    finally:
+        page.close()
