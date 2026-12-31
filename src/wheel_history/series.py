@@ -31,7 +31,10 @@ def platform_family(platform: str) -> tuple[str, str, str]:
         )
     match = re.fullmatch(r"macosx_\d+_\d+_(.+)", platform)
     if match:
-        return "macOS", {"arm64": "aarch64"}.get(match[1], match[1]), ""
+        # Legacy intel wheels support x86-64 (and i386). Group their history
+        # with x86-64, retaining the original compatibility tags on each file.
+        arch = {"arm64": "aarch64", "intel": "x86_64"}.get(match[1], match[1])
+        return "macOS", arch, ""
     match = re.fullmatch(r"(manylinux|musllinux)_\d+_\d+_(.+)", platform)
     if match:
         return "Linux", match[2], match[1]
@@ -119,24 +122,35 @@ class Series:
 
 
 def legacy_series_aliases(wheels: list[Wheel]) -> dict[str, str]:
-    """Keep saved links working after merging the two CPython threading modes."""
+    """Keep saved links working after threading and macOS family merges."""
     aliases = {}
     for wheel in wheels:
         if wheel.parse_error or not wheel.tags:
             continue
-        key = set()
+        split_threading_key = set()
+        merged_threading_key = set()
         for tag in wheel.tags:
             interpreter, abi, platform = tag.split("-", 2)
+            family = platform_family(platform)
+            # Both earlier series policies treated macOS intel as a distinct CPU.
+            if family[0] == "macOS" and platform.endswith("_intel"):
+                family = ("macOS", "intel", "")
             runtime = runtime_family(interpreter)
+            merged_threading_key.add((*family, runtime))
             if runtime == "CPython":
                 runtime = (
                     "CPython (free-threaded)"
                     if is_free_threaded(interpreter, abi)
                     else "CPython (GIL enabled)"
                 )
-            key.add((*platform_family(platform), runtime))
-        old_id = digest(canonical_bytes(["platform-family-v1", sorted(key)]))[:20]
-        aliases[old_id] = Series(wheel.tags).id
+            split_threading_key.add((*family, runtime))
+        new_id = Series(wheel.tags).id
+        for version, key in ((1, split_threading_key), (2, merged_threading_key)):
+            old_id = digest(
+                canonical_bytes([f"platform-family-v{version}", sorted(key)])
+            )[:20]
+            if old_id != new_id:
+                aliases[old_id] = new_id
     return aliases
 
 

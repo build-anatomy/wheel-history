@@ -132,6 +132,7 @@ def test_platform_families_ignore_python_and_policy_versions():
         ("cp39-cp39-manylinux2014_x86_64", "cp314-cp314-manylinux_2_28_x86_64"),
         ("cp313-cp313-manylinux_2_28_x86_64", "cp314-cp314t-manylinux_2_35_x86_64"),
         ("cp39-cp39-macosx_10_9_x86_64", "cp314-cp314-macosx_14_0_x86_64"),
+        ("cp39-cp39-macosx_10_6_intel", "cp314-cp314-macosx_14_0_x86_64"),
         ("cp39-cp39-musllinux_1_1_aarch64", "cp314-cp314-musllinux_1_2_aarch64"),
         ("cp39-cp39-win_arm64", "cp314-cp314-win_arm64"),
     ],
@@ -280,3 +281,31 @@ def test_default_plots_choose_one_current_platform_per_os():
     assert default_plot_series([current[1]], current[1]) == [current[1]]
     assert default_plot_series([], current[2]) == [current[2]]
     assert default_plot_series([], None) == []
+
+
+def test_legacy_macos_intel_wheels_share_x86_64_history_and_coverage():
+    from wheel_history.coverage import platform_choices, platform_coverage
+
+    c = catalog(
+        [
+            file("1.0", "cp39-cp39-macosx_10_6_intel", size=100),
+            file("1.1", "cp39-cp39-macosx_10_6_intel.macosx_10_9_x86_64", size=110),
+            file("1.2", "cp39-cp39-macosx_10_9_x86_64", size=120),
+        ],
+        ["1.0", "1.1", "1.2"],
+    )
+    wheels = files_from(c)
+    series = all_series(wheels)
+    assert len(series) == 1
+    assert series[0].label == "macOS x86-64 · CPython"
+    rows = timeline(c, series[0])
+    assert [r["wheel"]["size"] for r in rows] == [100, 110, 120]
+    assert "intel" in rows[0]["wheel"]["filename"]
+    coverage = platform_coverage(wheels, "1.2")
+    assert [r["platform"] for r in coverage["current"]] == ["macOS x86-64"]
+    assert coverage["historical"] == []
+    assert platform_choices(wheels, "1.2")["historical"] == []
+    # IDs from the previously separate intel and intel+x86-64 series.
+    aliases = legacy_series_aliases(wheels)
+    assert aliases["0ca3afcce19a0f5ab88f"] == series[0].id
+    assert aliases["09a187165f8478984edd"] == series[0].id

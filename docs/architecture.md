@@ -20,6 +20,8 @@ A series groups OS and CPU family, keeping manylinux, musllinux and unspecified
 Linux libc separate. CPython's regular and free-threaded builds share a series;
 PyPy and generic Python wheels also have their own runtime families. CPython
 versions, ABI versions and platform-policy floors do not define series identity.
+Legacy macOS `intel` tags are grouped with x86-64, including wheels advertising
+both tags. Original compatibility tags remain available in the file inventory.
 A universal2 artifact remains a single multi-architecture wheel, not two files.
 Unknown platform tags stay distinct rather than being guessed into a family.
 
