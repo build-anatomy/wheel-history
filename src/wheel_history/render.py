@@ -46,6 +46,26 @@ def content_mb(value: int) -> str:
     return f"{value / 1e6:+.3f} MB"
 
 
+def content_scales(comparisons: list[dict[str, Any]]) -> dict[str, int]:
+    """Share each metric's scale across platforms, including the total rows."""
+    complete = [row for row in comparisons if row["state"] == "complete"]
+    return {
+        metric: max(
+            [abs(row["summary"][total]["delta"]) for row in complete]
+            + [
+                abs(category["delta"][metric])
+                for row in complete
+                for category in row["categories"]
+            ],
+            default=0,
+        )
+        for metric, total in (
+            ("compressed_bytes", "archive_bytes"),
+            ("uncompressed_bytes", "uncompressed_bytes"),
+        )
+    }
+
+
 def size_range(spread: dict[str, Any]) -> str:
     if spread["minimum"] is None:
         return "Unknown"
@@ -451,6 +471,7 @@ def render(
             model["contents"] = reports(
                 project, Store(state, project.name), output / posixpath.dirname(route)
             )
+            model["content_scales"] = content_scales(model["contents"])
             completed = [r for r in model["contents"] if r["state"] == "complete"]
             for row in model["growth"] + model["shrinkage"]:
                 match = next(

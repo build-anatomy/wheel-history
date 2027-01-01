@@ -317,7 +317,7 @@ circle:focus {
   min-height: 40px;
   overflow-wrap: anywhere;
   margin: 3px 0 0;
-  padding: 9px 12px;
+  padding: 6px 12px;
   border-left: 3px solid #9db6e4;
   background: #f4f7fc;
 }
@@ -800,33 +800,120 @@ pre {
 
 .content-comparison {
   border-top: 1px solid var(--line);
-  padding: 18px 0;
+  padding: 10px 0;
 }
 .content-comparison h3 {
   margin: 0;
 }
-.content-totals,
-.content-contributors {
+.content-heading {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 28px;
   align-items: baseline;
+  gap: 4px 16px;
 }
-.content-totals {
-  margin: 12px 0;
+.content-heading .content-description {
+  flex: 1;
 }
-.content-totals strong {
-  margin-left: 6px;
-}
-.content-contributors {
-  color: var(--muted);
+.content-heading a {
   font-size: 13px;
 }
-.content-contributors strong {
-  color: var(--ink);
-  margin-left: 4px;
+.content-versions,
+.content-heading a {
+  white-space: nowrap;
 }
 .content-total {
   border-top: 2px solid var(--line);
   font-weight: 600;
+}
+
+.content-bars {
+  table-layout: fixed;
+  margin: 6px 0 8px;
+}
+.content-bars th:first-child {
+  width: 38%;
+}
+.content-bars th,
+.content-bars td {
+  padding: 6px 12px;
+}
+.content-bars tbody th {
+  font-weight: 500;
+}
+.content-bars .content-total th {
+  font-weight: 600;
+}
+.content-bars td {
+  vertical-align: middle;
+}
+.content-delta-value {
+  display: block;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.content-delta-track {
+  display: block;
+  position: relative;
+  height: 5px;
+  margin-top: 4px;
+  background: #e4e9f1;
+  border-radius: 2px;
+}
+.content-delta-track::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: #718198;
+}
+.content-delta-track i {
+  position: absolute;
+  height: 100%;
+  border-radius: 2px;
+}
+.content-delta-track .increase,
+.content-bar-key .increase {
+  background: var(--blue);
+}
+.content-delta-track .decrease,
+.content-bar-key .decrease {
+  background: var(--teal);
+}
+.content-bar-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.content-bar-key i {
+  display: inline-block;
+  width: 16px;
+  height: 7px;
+  border-radius: 2px;
+}
+@media (max-width: 600px) {
+  .scroll .content-bars {
+    min-width: 0;
+  }
+  .content-bars th,
+  .content-bars td {
+    padding: 6px;
+  }
+  .content-bars thead th {
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 600px) {
+  .content-heading h3 {
+    flex: 1;
+  }
+  .content-heading .content-description {
+    order: 2;
+    flex-basis: 100%;
+  }
+  .content-heading a {
+    order: 3;
+  }
 }

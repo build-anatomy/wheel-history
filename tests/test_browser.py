@@ -394,7 +394,7 @@ def test_content_comparison_links_follow_exact_wheels(browser, site, width):
         panel = page.get_by_role("region", name="What changed inside the wheel?")
         expect(panel.get_by_role("link", name="Explore file changes")).to_be_visible()
         panel.get_by_text("Category breakdown and compared wheels", exact=True).click()
-        expect(panel.get_by_role("rowheader", name="Python code")).to_be_visible()
+        expect(panel.get_by_role("rowheader", name="Python code").first).to_be_visible()
         scan(page)
         expect(page.locator("#content-link a")).to_be_visible()
         page.locator("#history-chart .chart-point").first.focus()

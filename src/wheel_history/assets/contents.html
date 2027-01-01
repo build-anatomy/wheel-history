@@ -1,16 +1,25 @@
+{% macro change_bar(value, scale) -%}
+{% set width = 50 * (value|abs) / scale if scale else 0 %}
+<span class="content-delta-value">{{ value|content_mb }}</span>
+<span class="content-delta-track" aria-hidden="true"><i class="{{ 'decrease' if value < 0 else 'increase' }}" style="left:{{ '%.3f'|format(50 - width if value < 0 else 50) }}%;width:{{ '%.3f'|format(width) }}%"></i></span>
+{%- endmacro %}
 <section class="panel" id="content-changes" aria-labelledby="content-heading">
 <div class="section-heading"><h2 id="content-heading">What changed inside the wheel?</h2><span class="badge">Build Anatomy</span></div>
 <p class="fine">The two latest stable releases on the default platforms, using each release's oldest available CPython wheel. Compressed changes explain the download; unpacked changes describe the installed payload.</p>
+<p class="content-bar-key fine"><span><i class="decrease" aria-hidden="true"></i> Decrease</span><span><i class="increase" aria-hidden="true"></i> Increase</span><span>Zero at centre · shared scale per column</span></p>
 {% for row in contents %}
 <article class="content-comparison">
-<div class="section-heading"><h3>{{ row.label }}</h3><span class="fine">{{ row.baseline }} → {{ row.candidate }}</span></div>
+<div class="content-heading"><h3 id="content-platform-{{ loop.index }}">{{ row.label }}</h3>{% if row.state == 'complete' %}<span class="fine content-description" id="content-description-{{ loop.index }}">Largest contributors to compressed size</span>{% endif %}<span class="fine content-versions">{{ row.baseline }} → {{ row.candidate }}</span>{% if row.state == 'complete' %}<a href="{{ row.href }}">Explore file changes →</a>{% endif %}</div>
 {% if row.state == 'complete' %}
-<div class="content-totals"><span>Wheel (compressed) <strong>{{ row.summary.archive_bytes.delta|content_mb }}</strong></span><span>On disk (unpacked) <strong>{{ row.summary.uncompressed_bytes.delta|content_mb }}</strong></span><a href="{{ row.href }}">Explore file changes →</a></div>
-<p class="content-contributors">{% for r in row.categories[:3] if r.delta.compressed_bytes|abs >= 500 %}<span>{{ r.label }} <strong>{{ r.delta.compressed_bytes|content_mb }}</strong></span>{% endfor %}</p>
+<table class="content-bars content-highlights" aria-labelledby="content-platform-{{ loop.index }} content-description-{{ loop.index }}">
+<thead><tr><th scope="col">Contents</th><th scope="col">Wheel (compressed)</th><th scope="col">On disk (unpacked)</th></tr></thead>
+<tbody>{% for r in row.categories[:3] if r.delta.compressed_bytes|abs >= 500 or r.delta.uncompressed_bytes|abs >= 500 %}<tr><th scope="row">{{ r.label }}</th><td>{{ change_bar(r.delta.compressed_bytes, content_scales.compressed_bytes) }}</td><td>{{ change_bar(r.delta.uncompressed_bytes, content_scales.uncompressed_bytes) }}</td></tr>{% else %}<tr><td colspan="3">No changes at 1 kB precision among the leading categories.</td></tr>{% endfor %}</tbody>
+<tfoot><tr class="content-total"><th scope="row">Total (all contents)</th><td>{{ change_bar(row.summary.archive_bytes.delta, content_scales.compressed_bytes) }}</td><td>{{ change_bar(row.summary.uncompressed_bytes.delta, content_scales.uncompressed_bytes) }}</td></tr></tfoot>
+</table>
 <details><summary>Category breakdown and compared wheels</summary>
-<div class="scroll" tabindex="0"><table><caption>{{ row.label }} · size changes in MB</caption><thead><tr><th scope="col">Contents</th><th scope="col">Wheel (compressed)</th><th scope="col">On disk (unpacked)</th></tr></thead><tbody>
-{% for r in row.categories %}<tr><th scope="row">{{ r.label }}</th><td>{{ r.delta.compressed_bytes|content_mb }}</td><td>{{ r.delta.uncompressed_bytes|content_mb }}</td></tr>{% endfor %}
-<tr class="content-total"><th scope="row">Total change</th><td>{{ row.summary.archive_bytes.delta|content_mb }}</td><td>{{ row.summary.uncompressed_bytes.delta|content_mb }}</td></tr>
+<div class="scroll" tabindex="0"><table class="content-bars"><caption>{{ row.label }} · size changes in MB</caption><thead><tr><th scope="col">Contents</th><th scope="col">Wheel (compressed)</th><th scope="col">On disk (unpacked)</th></tr></thead><tbody>
+{% for r in row.categories %}<tr><th scope="row">{{ r.label }}</th><td>{{ change_bar(r.delta.compressed_bytes, content_scales.compressed_bytes) }}</td><td>{{ change_bar(r.delta.uncompressed_bytes, content_scales.uncompressed_bytes) }}</td></tr>{% endfor %}
+<tr class="content-total"><th scope="row">Total change</th><td>{{ change_bar(row.summary.archive_bytes.delta, content_scales.compressed_bytes) }}</td><td>{{ change_bar(row.summary.uncompressed_bytes.delta, content_scales.uncompressed_bytes) }}</td></tr>
 </tbody></table></div>
 <p class="fine">Baseline: <code>{{ row.filenames[0] }}</code><br>Candidate: <code>{{ row.filenames[1] }}</code></p>
 {% for warning in row.warnings %}<p class="fine">{{ warning }}</p>{% endfor %}
